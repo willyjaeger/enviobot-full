@@ -3409,7 +3409,7 @@ function serieQuiebresDiarios() {
     for (let k = 29; k >= 0; k--) {
         const iso = claveDiaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - k));
         idx[iso] = dias.length;
-        dias.push({ iso: iso, productos: 0, unidades: 0, plata: 0 });
+        dias.push({ iso: iso, productos: 0, unidades: 0, plata: 0, items: [] });
     }
     (itemsData || []).forEach(it => {
         const vpd = Number(it.vpd_base) > 0 ? Number(it.vpd_base) : (Number(it.vpd) || 0);
@@ -3422,6 +3422,7 @@ function serieQuiebresDiarios() {
                 dias[i].productos += 1;
                 dias[i].unidades += vpd;
                 dias[i].plata += vpd * precio;
+                dias[i].items.push({ it: it, unidades: vpd, plata: precio ? vpd * precio : null });
             }
         });
     });
@@ -3441,32 +3442,92 @@ function serieQuiebresDiarios() {
     return { dias: dias, hayPrecios: hayPrecios, ult: ult, ant: ant, cambio: cambio, tendencia: tendencia, diasRegistrados: diasRegistrados, max: Math.max.apply(null, dias.map(d => d[campo]).concat([0])) };
 }
 
-// Gráfico chico de barras (una por día) con el veredicto: mejorando, empeorando o estable.
+// Gráfico de barras, una por día con su fecha. Clic derecho sobre un día: ventanita con los productos sin stock y lo que no se facturó.
+let ultimaSerieQuiebres = null;
+let relojDetalleAbierto = false;
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function pesosCortos(n) {
+    n = Math.round(n || 0);
+    if (n >= 1000000) return '$ ' + (n / 1000000).toFixed(1).replace('.', ',').replace(',0', '') + ' M';
+    if (n >= 1000) return '$ ' + Math.round(n / 1000).toLocaleString('es-AR') + ' mil';
+    return '$ ' + n.toLocaleString('es-AR');
+}
+
 function htmlEvolucionQuiebres() {
     let e;
     try { e = serieQuiebresDiarios(); } catch (err) { return ''; }
+    ultimaSerieQuiebres = e;
     const peso = n => '$ ' + Math.round(n).toLocaleString('es-AR');
     const campo = e.hayPrecios ? 'plata' : 'productos';
-    const W = 420, H = 64, bw = W / e.dias.length;
-    const barras = e.dias.map((d, i) => {
-        const h = e.max > 0 ? Math.max(d[campo] > 0 ? 2 : 0, (d[campo] / e.max) * (H - 6)) : 0;
-        const tip = formatearFechaCorta(d.iso) + ': ' + (d.productos ? pluralizar(d.productos, 'producto sin stock', 'productos sin stock') + (e.hayPrecios ? ', ' + peso(d.plata) + ' perdidos' : '') : 'ningún producto sin stock');
-        return `<g><title>${escapeHtml(tip)}</title><rect x="${(i * bw + 1).toFixed(1)}" y="0" width="${(bw - 2).toFixed(1)}" height="${H}" class="pc-evol-hueco"/>` +
-               (h > 0 ? `<rect x="${(i * bw + 1).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" class="pc-evol-barra${i >= 23 ? ' pc-evol-ultima' : ''}"/>` : '') + '</g>';
+    const hoyISO = e.dias[e.dias.length - 1].iso;
+    const cols = e.dias.map((d, i) => {
+        const v = d[campo];
+        const alto = e.max > 0 && v > 0 ? Math.max(4, Math.round(v / e.max * 100)) : 0;
+        const [a, m, dd] = d.iso.split('-').map(Number);
+        const dow = new Date(a, m - 1, dd).getDay();
+        const clases = ['pc-evol-col', i >= 23 ? 'pc-evol-ultima' : '', d.iso === hoyISO ? 'pc-evol-hoy' : '', (dow === 0 || dow === 6) ? 'pc-evol-finde' : '', v > 0 ? '' : 'pc-evol-cero'].filter(Boolean).join(' ');
+        const tip = nombreDiaColecta(d.iso) + ': ' + (d.productos ? pluralizar(d.productos, 'producto sin stock', 'productos sin stock') + (e.hayPrecios ? ', ' + peso(d.plata) + ' sin facturar' : '') + '. Clic derecho para ver el detalle.' : 'ningún producto sin stock.');
+        const valor = v > 0 ? `<span class="pc-evol-valor">${escapeHtml(e.hayPrecios ? (v >= 1000000 ? (v / 1000000).toFixed(1).replace('.', ',') + 'M' : Math.round(v / 1000) + 'k') : String(v))}</span>` : '';
+        return `<div class="${clases}" title="${escapeHtml(tip)}" oncontextmenu="return abrirDiaQuiebres(event, ${i})">
+            <div class="pc-evol-area">${valor}<div class="pc-evol-barra" style="height:${alto}%"></div></div>
+            <div class="pc-evol-fecha"><b>${dd}</b><span>${MESES_CORTOS[m - 1]}</span></div></div>`;
     }).join('');
     const fmt = n => e.hayPrecios ? peso(n) : n + (n === 1 ? ' producto-día' : ' productos-día');
     const pct = e.cambio === null ? '' : ' (' + (e.cambio > 0 ? '+' : '') + Math.round(e.cambio * 100) + ' %)';
     const veredictos = {
-        mejora: ['pc-evol-mejora', 'Mejorando', 'Los últimos 7 días se perdió menos que en los 7 anteriores: ' + fmt(e.ult) + ' contra ' + fmt(e.ant) + pct + '.'],
-        empeora: ['pc-evol-empeora', 'Empeorando', 'Los últimos 7 días se perdió más que en los 7 anteriores: ' + fmt(e.ult) + ' contra ' + fmt(e.ant) + pct + '.'],
-        estable: ['pc-evol-estable', 'Estable', 'Los últimos 7 días: ' + fmt(e.ult) + '; los 7 anteriores: ' + fmt(e.ant) + pct + '.'],
+        mejora: ['pc-evol-mejora', 'Mejorando', 'Últimos 7 días: ' + fmt(e.ult) + '. Los 7 anteriores: ' + fmt(e.ant) + pct + '.'],
+        empeora: ['pc-evol-empeora', 'Empeorando', 'Últimos 7 días: ' + fmt(e.ult) + '. Los 7 anteriores: ' + fmt(e.ant) + pct + '.'],
+        estable: ['pc-evol-estable', 'Estable', 'Últimos 7 días: ' + fmt(e.ult) + '. Los 7 anteriores: ' + fmt(e.ant) + pct + '.'],
         sin: ['pc-evol-mejora', 'Sin quiebres', 'No hubo productos sin stock en las últimas dos semanas.'],
         poco: ['pc-evol-estable', 'Pocos días registrados', 'La app registra el stock desde hace ' + e.diasRegistrados + (e.diasRegistrados === 1 ? ' día' : ' días') + ': hacen falta al menos 14 para comparar semanas.']
     };
     const v = veredictos[e.tendencia];
-    return `<div class="pc-reloj-evol"><div class="pc-evol-cab"><span class="pc-evol-chip ${v[0]}">${escapeHtml(v[1])}</span><span class="pc-evol-texto">${escapeHtml(v[2])}</span></div>
-        <svg class="pc-evol-svg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" role="img" aria-label="Productos sin stock por día, últimos 30 días">${barras}</svg>
-        <div class="pc-evol-eje"><span>${escapeHtml(formatearFechaCorta(e.dias[0].iso))}</span><span>cada barra es un día; las de color más fuerte son los últimos 7 días</span><span>hoy</span></div></div>`;
+    return `<div class="pc-reloj-evol">
+        <div class="pc-evol-cab"><span class="pc-evol-tit">${e.hayPrecios ? 'Facturación perdida por día' : 'Productos sin stock por día'}</span><span class="pc-evol-chip ${v[0]}">${escapeHtml(v[1])}</span><span class="pc-evol-texto">${escapeHtml(v[2])}</span></div>
+        <div class="pc-evol-graf"><div class="pc-evol-escala"><span>${escapeHtml(e.max > 0 ? (e.hayPrecios ? pesosCortos(e.max) : String(e.max)) : '')}</span><span>0</span></div>
+            <div class="pc-evol-scroll"><div class="pc-evol-cols">${cols}</div></div></div>
+        <div class="pc-evol-pie">Las barras más fuertes son los últimos 7 días; los fines de semana van sombreados. Clic derecho sobre un día para ver qué productos estaban sin stock.</div>
+    </div>`;
+}
+
+// Ventanita con el detalle de un día (clic derecho sobre la barra). Se cierra con un clic afuera o con Escape.
+function abrirDiaQuiebres(ev, i) {
+    ev.preventDefault();
+    const e = ultimaSerieQuiebres;
+    const d = e && e.dias[i];
+    if (!d) return false;
+    document.querySelectorAll('.pc-evol-popup').forEach(x => x.remove());
+    const peso = n => '$ ' + Math.round(n).toLocaleString('es-AR');
+    const filas = d.items.slice().sort((a, b) => (b.plata || 0) - (a.plata || 0)).map(x =>
+        `<tr><td>${escapeHtml(x.it.title || x.it.sku || '')}<span class="pc-sku">${escapeHtml(x.it.sku || '')}</span></td><td class="pc-num">${escapeHtml(String(Math.round(x.unidades * 10) / 10).replace('.', ','))} u.</td><td class="pc-num"><b>${x.plata === null ? 'sin precio' : escapeHtml(peso(x.plata))}</b></td></tr>`).join('');
+    const caja = document.createElement('div');
+    caja.className = 'pc-evol-popup';
+    caja.setAttribute('role', 'dialog');
+    caja.innerHTML = `<div class="pc-evol-popup-cab"><b>${escapeHtml(nombreDiaColecta(d.iso))}</b><button type="button" class="pc-evol-popup-x" aria-label="Cerrar">&times;</button></div>` +
+        (d.items.length
+            ? `<table class="pc-table"><thead><tr><th>Producto sin stock</th><th class="pc-num">Sin vender</th><th class="pc-num">Sin facturar</th></tr></thead><tbody>${filas}</tbody></table>
+               <div class="pc-evol-popup-total">${escapeHtml(pluralizar(d.items.length, 'producto', 'productos'))}${e.hayPrecios ? ' · no se facturaron <b>' + escapeHtml(peso(d.plata)) + '</b>' : ''}</div>`
+            : '<div class="pc-vacio">Ese día no hubo productos sin stock.</div>') +
+        '<div class="pc-evol-popup-nota">Estimación con lo que vende hoy cada producto por día.</div>';
+    document.body.appendChild(caja);
+    const ancho = caja.offsetWidth, alto = caja.offsetHeight;
+    caja.style.left = Math.max(8, Math.min(ev.clientX + 8, window.innerWidth - ancho - 8)) + 'px';
+    caja.style.top = Math.max(8, Math.min(ev.clientY + 8, window.innerHeight - alto - 8)) + 'px';
+    const cerrar = () => { caja.remove(); document.removeEventListener('mousedown', fuera, true); document.removeEventListener('keydown', tecla, true); };
+    const fuera = x => { if (!caja.contains(x.target)) cerrar(); };
+    const tecla = x => { if (x.key === 'Escape') cerrar(); };
+    caja.querySelector('.pc-evol-popup-x').onclick = cerrar;
+    setTimeout(() => { document.addEventListener('mousedown', fuera, true); document.addEventListener('keydown', tecla, true); }, 0);
+    return false;
+}
+
+// El detalle de productos del reloj se abre con su botón (no al pasar el mouse) y queda así mientras la página siga abierta.
+function alternarDetalleReloj(boton) {
+    relojDetalleAbierto = !relojDetalleAbierto;
+    const tarjeta = document.getElementById('relojPerdidas');
+    if (tarjeta) tarjeta.classList.toggle('detalle-abierto', relojDetalleAbierto);
+    if (boton) boton.textContent = relojDetalleAbierto ? 'Ocultar el detalle' : 'Ver el detalle';
 }
 
 function tarjetaRelojPerdidas() {
@@ -3505,13 +3566,14 @@ function tarjetaRelojPerdidas() {
         <table class="pc-table"><thead><tr><th>Producto</th><th>Cuándo se quedó sin stock</th><th class="pc-num">Total sin stock</th><th class="pc-num">Sin vender</th><th class="pc-num">Perdido</th></tr></thead><tbody>${filas}</tbody></table>
         <div class="pc-reloj-lista-pie">Estimación: días sin stock x lo que vendía por día cuando tenía stock x precio de venta. Cuenta solo los días que la app anotó.</div></div>` : '';
     const boton = n ? `<button type="button" class="btn btn-secondary btn-sm pc-reloj-excel" onclick="event.stopPropagation(); exportarPerdidasExcel()" title="Baja un Excel con los productos, los días sin stock y la facturación perdida">${iconoSvg('excel', 16)}Exportar a Excel</button>` : '';
-    return `<div class="pc-reloj pc-banner" id="relojPerdidas" tabindex="0" aria-label="Facturación perdida por quiebres en los últimos 30 días">
+    const botones = n ? `<div class="pc-reloj-botones"><button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); alternarDetalleReloj(this)">${relojDetalleAbierto ? 'Ocultar el detalle' : 'Ver el detalle'}</button>${boton}</div>` : '';
+    return `<div class="pc-reloj pc-banner${relojDetalleAbierto ? ' detalle-abierto' : ''}" id="relojPerdidas" aria-label="Facturación perdida por quiebres en los últimos 30 días">
         <span class="pc-reloj-esfera-caja">${esfera}</span>
         <div class="pc-banner-text">
             <div class="pc-banner-titulo">Facturación perdida por quiebres, últimos 30 días</div>
             <div class="pc-reloj-monto${n && r.hayPrecios ? ' pc-reloj-mala' : ''}">${escapeHtml(monto)}</div>
-            <div class="pc-banner-sub">${escapeHtml(sub)}${n ? ' Pasá el mouse para ver cuáles.' : ''}</div>
-        </div>${boton}${htmlEvolucionQuiebres()}${lista}
+            <div class="pc-banner-sub">${escapeHtml(sub)}</div>
+        </div>${botones}${htmlEvolucionQuiebres()}${lista}
     </div>`;
 }
 

@@ -392,7 +392,8 @@ process.stdout.write(JSON.stringify({ n: r.filas.length, plata: r.plata, sinPrec
         self.assertEqual(d['plata'], 3 * 10 * 1000 + 30 * 1 * 100)   # A: 3 días x 10 u. x $1.000; D: tope de 30 días x 1 u. x $100; B no tiene precio
         self.assertEqual(d['sinPrecio'], 1)
         self.assertEqual(d['dias'], 3 + 5 + 30)
-        self.assertIn('pc-reloj-lista', d['html'])          # la lista existe y se muestra al pasar el mouse
+        self.assertIn('pc-reloj-lista', d['html'])          # la lista existe y se abre con el botón Ver el detalle
+        self.assertIn('Ver el detalle', d['html'])
         self.assertIn('Facturación perdida por quiebres', d['html'])
         self.assertIn('Todavía no tengo los precios', d['sinPrecios'])
         self.assertIn('Sin quiebres', d['sinQuiebres'])
@@ -429,7 +430,7 @@ process.stdout.write(JSON.stringify({ m: [mejora.tendencia, mejora.ult, mejora.a
         self.assertEqual(d['e'][0], 'empeora')
         self.assertEqual(d['p'], 'poco')                      # pocos días registrados: no se compara
         self.assertEqual(d['s'], 'sin')
-        self.assertIn('pc-evol-svg', d['html'])
+        self.assertIn('pc-evol-col', d['html'])
 
     def test_el_texto_de_lo_que_ya_no_se_salva_dice_hasta_cuando(self):
         harness = r"""

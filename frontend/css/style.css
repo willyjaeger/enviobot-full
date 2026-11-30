@@ -2260,7 +2260,6 @@ details.pc-plegable > summary.pc-block-title { margin-bottom: 8px; }
 .pc-reloj-monto { font-size: 30px; font-weight: 800; color: var(--text); line-height: 1.15; margin: 2px 0; }
 .pc-reloj-mala { color: var(--danger); }
 .pc-reloj-lista { display: none; position: absolute; left: 0; right: 0; top: calc(100% - 6px); z-index: 40; max-height: 360px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border-hover); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
-.pc-reloj:hover .pc-reloj-lista, .pc-reloj:focus-within .pc-reloj-lista, .pc-reloj:focus .pc-reloj-lista { display: block; }
 .pc-reloj-lista-tit { font-weight: 700; margin-bottom: 6px; }
 .pc-reloj-lista-pie { font-size: 12px; color: var(--text2); margin-top: 8px; }
 .pc-reloj-excel { align-self: flex-start; white-space: nowrap; }
@@ -2274,8 +2273,30 @@ details.pc-plegable > summary.pc-block-title { margin-bottom: 8px; }
 .pc-evol-empeora { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
 .pc-evol-estable { color: var(--text2); background: var(--surf2); }
 .pc-evol-texto { font-size: 13px; color: var(--text2); }
-.pc-evol-svg { display: block; max-width: 100%; }
-.pc-evol-hueco { fill: var(--surf2); }
-.pc-evol-barra { fill: var(--danger); opacity: 0.55; }
-.pc-evol-ultima { opacity: 1; }
-.pc-evol-eje { display: flex; justify-content: space-between; font-size: 11px; color: var(--text2); margin-top: 3px; }
+/* Reloj: detalle con botón y gráfico día por día */
+.pc-reloj-botones { display: flex; gap: 6px; flex-wrap: wrap; align-self: flex-start; }
+.pc-reloj.detalle-abierto .pc-reloj-lista { display: block; position: static; flex-basis: 100%; max-height: none; box-shadow: none; margin-top: 10px; }
+.pc-evol-tit { font-weight: 700; color: var(--text); font-size: 13px; }
+.pc-evol-graf { display: flex; gap: 6px; align-items: stretch; }
+.pc-evol-escala { display: flex; flex-direction: column; justify-content: space-between; font-size: 10px; color: var(--text2); text-align: right; min-width: 46px; height: 110px; padding-top: 2px; }
+.pc-evol-scroll { flex: 1; min-width: 0; overflow-x: auto; }
+.pc-evol-cols { display: grid; grid-template-columns: repeat(30, minmax(24px, 1fr)); gap: 3px; }
+.pc-evol-col { display: flex; flex-direction: column; border-radius: 6px; padding: 2px 1px 0; cursor: context-menu; transition: background .12s; }
+.pc-evol-col:hover { background: var(--surf2); }
+.pc-evol-finde .pc-evol-area { background-color: var(--surf2); }
+.pc-evol-area { position: relative; height: 110px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 4px; background-image: linear-gradient(to top, var(--border) 1px, transparent 1px); background-size: 100% 25%; }
+.pc-evol-barra { width: 72%; min-height: 0; border-radius: 4px 4px 0 0; background: var(--danger); opacity: 0.45; }
+.pc-evol-ultima .pc-evol-barra { opacity: 0.95; }
+.pc-evol-cero .pc-evol-area::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--good); opacity: 0.7; margin-bottom: 2px; }
+.pc-evol-valor { font-size: 9px; font-weight: 700; color: var(--text2); margin-bottom: 2px; white-space: nowrap; }
+.pc-evol-ultima .pc-evol-valor { color: var(--text); }
+.pc-evol-fecha { display: flex; flex-direction: column; align-items: center; line-height: 1.1; padding: 4px 0 3px; border-top: 1px solid var(--border-hover); }
+.pc-evol-fecha b { font-size: 12px; color: var(--text); }
+.pc-evol-fecha span { font-size: 9px; color: var(--text2); text-transform: uppercase; letter-spacing: .03em; }
+.pc-evol-hoy .pc-evol-fecha b, .pc-evol-hoy .pc-evol-fecha span { color: var(--accent-text); }
+.pc-evol-pie { font-size: 11px; color: var(--text2); margin-top: 6px; }
+.pc-evol-popup { position: fixed; z-index: 100000; width: min(460px, 92vw); max-height: 70vh; overflow: auto; padding: 12px 14px; background: var(--surface); color: var(--text); border: 1px solid var(--border-hover); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
+.pc-evol-popup-cab { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; text-transform: capitalize; }
+.pc-evol-popup-x { background: none; border: 0; color: var(--text2); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.pc-evol-popup-total { margin-top: 8px; font-size: 13px; }
+.pc-evol-popup-nota { margin-top: 6px; font-size: 11px; color: var(--text2); }
