@@ -3707,12 +3707,21 @@ function renderizarPanelColecta() {
         })).join(''), deMasEnColecta.length, 'pc-sacar-seccion');
 
     // Ya en la colecta, pero conviene ajustar
-    const cortos = g.enColecta.filter(it => it.aviso_ajuste_units);
+    // Mide contra el plan, no contra los días objetivo completos: si la colecta ya lleva lo que el plan pide hasta que entra la siguiente,
+    // está bien (el resto va en la siguiente) y no se avisa. Sin ritmo de venta queda el aviso del servidor.
+    const enHacer = new Set(hacer.map(x => x.it.id));
+    const cortos = g.enColecta.filter(it => {
+        if (enHacer.has(it.id)) return false;
+        const u = unidadesPlanHoy(it);
+        return u === null ? !!it.aviso_ajuste_units : u > 0;
+    });
     const htmlAjustar = cortos.length === 0 ? '' : seccionPanel(
         'Ya en tu colecta, pero conviene ajustar',
         cortos.map(it => filaConBarra(it, {
             icono: iconoSvg('bombilla', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
-            derecha: `Con ${escapeHtml(it.in_preparation_stock)} u. cubrís ${Math.round(it.cobertura_post_colecta || 0)} días: convendría ${escapeHtml(it.aviso_ajuste_units)}`,
+            derecha: unidadesPlanHoy(it) === null
+                ? `Con ${escapeHtml(it.in_preparation_stock)} u. cubrís ${Math.round(it.cobertura_post_colecta || 0)} días: convendría ${escapeHtml(it.aviso_ajuste_units)}`
+                : `Con ${escapeHtml(it.in_preparation_stock)} u. no llega a la colecta siguiente${retiroSig ? ' (' + escapeHtml(retiroSig) + ')' : ''}: sumá ${escapeHtml(unidadesPlanHoy(it))} u.`,
             dias: it.cobertura_post_colecta,
             claseBarra: 'pc-fill-good',
             nota: hayColectas

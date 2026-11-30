@@ -752,8 +752,8 @@ process.stdout.write(tip.innerHTML);
         self.assertIn('en la siguiente del', html)
 
     def test_si_hay_una_abierta_el_ajuste_apunta_a_ella(self):
-        corto = _item(title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
-        pendiente = _item(title='Pasas', status='critical', current_stock=2, days_left=1, sugerido_al_ingreso=48)
+        corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
+        pendiente = _item(id=2, title='Pasas', status='critical', current_stock=2, days_left=1, sugerido_al_ingreso=48)
         cols = [self._col(3, 2, False), self._col(4, 11, True)]
         html = self._correr([corto, pendiente], None, cols)['html']
         self.assertIn('Todavía podés ajustarlo en la colecta del', html)
@@ -761,7 +761,7 @@ process.stdout.write(tip.innerHTML);
         self.assertNotIn('ajustalo en la siguiente', html)
 
     def test_si_todas_estan_cerradas_el_ajuste_va_a_la_siguiente(self):
-        corto = _item(title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
+        corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
         html = self._correr([corto], None, [self._col(3, 2, False)])['html']
         self.assertIn('ajustalo en la siguiente', html)
 
@@ -1181,7 +1181,7 @@ process.stdout.write(creado ? creado.innerHTML : '');
 
     # ── ajustar ──
     def test_ajustar_solo_aparece_donde_la_colecta_quedo_corta(self):
-        corto = _item(title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9,
+        corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9,
                       aviso_ajuste_units=170, target_stock_days=15)
         bien = _item(title='Nueces', in_preparation_stock=300, total_incoming=300, cobertura_post_colecta=26)
         out = self._correr([corto, bien], self._prox())
