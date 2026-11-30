@@ -739,6 +739,18 @@ process.stdout.write(tip.innerHTML);
         self.assertIn('abrirModalEditarEnvio(4)', abierta)
         self.assertIn('pc-cerrada', html.split('id="colecta-3"')[0][-60:])
 
+    def test_lo_que_el_plan_manda_en_la_siguiente_no_se_pide_hoy(self):
+        # Caso real (2026-11-30): la colecta del 04/12 se armó con el plan (cubre hasta que entra la siguiente, unos 10 días) y a la noche
+        # "Qué hacer hoy" pedía sumar 14 u. de avena (y 11 productos más) porque medía contra los 15 días de objetivo completos.
+        avena = _item(id=9, title='Avena', sku='04091', vpd=3, current_stock=6, days_left=2, target_stock_days=15, status='critical',
+                      in_preparation_stock=32, total_incoming=32, sugerido_al_ingreso=14, lead_time_days=3, transit_delay_days=3, buffer_days=2)
+        col = self._col(4, 4, True)
+        col['productos'] = [{'titulo': 'Avena', 'sku': '04091', 'unidades': 32}]
+        html = self._correr([avena], None, [col])['html']
+        self.assertNotIn('Agregar 14 u.', html)                       # ya no sale del objetivo completo del servidor...
+        self.assertIn('(el resto, ', html)                             # ...sino del plan: lo de esta colecta y el resto en la siguiente
+        self.assertIn('en la siguiente del', html)
+
     def test_si_hay_una_abierta_el_ajuste_apunta_a_ella(self):
         corto = _item(title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
         pendiente = _item(title='Pasas', status='critical', current_stock=2, days_left=1, sugerido_al_ingreso=48)

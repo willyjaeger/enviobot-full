@@ -2300,3 +2300,4 @@ details.pc-plegable > summary.pc-block-title { margin-bottom: 8px; }
 .pc-evol-popup-x { background: none; border: 0; color: var(--text2); font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; }
 .pc-evol-popup-total { margin-top: 8px; font-size: 13px; }
 .pc-evol-popup-nota { margin-top: 6px; font-size: 11px; color: var(--text2); }
+.pc-fila-resto { font-weight: 400; color: var(--text2); font-size: 12px; }

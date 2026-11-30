@@ -465,14 +465,30 @@ function itemVivoEdicion(it) {
 // Misma regla y mismos números que el Resumen (los del servidor, no una cuenta propia de esta ventana).
 // Sugerido: a lo que esta colecta tenía guardado se le suma lo que el servidor dice que falta (`sugerido_al_ingreso`, que ya descuenta
 // lo que viaja en colectas). Devuelve el total que conviene dejar, o null si lo cargado ya está bien o no hay dato.
-function sugeridoEdicion(it) {
-    const vivo = itemVivoEdicion(it);
+function sugeridoEdicionServidor(it, vivo) {
     if (!vivo || typeof vivo.sugerido_al_ingreso !== 'number' || !(vivo.sugerido_al_ingreso > 0)) return null;
     const guardado = (typeof itemsOriginalesEdicion !== 'undefined' ? itemsOriginalesEdicion : [])
         .filter(o => (it.inventory_id && o.inventory_id === it.inventory_id) || (it.sku && o.sku === it.sku) || (it.item_id && o.item_id === it.item_id))
         .reduce((a, o) => a + (parseInt(o.units_to_send, 10) || 0), 0);
     const ideal = guardado + Math.round(vivo.sugerido_al_ingreso);
     return ideal > (it.units_to_send || 0) ? ideal : null;
+}
+
+function sugeridoEdicion(it) {
+    const vivo = itemVivoEdicion(it);
+    // La colecta abierta del plan: lo que falta lo dice el plan (lo demás va en la colecta siguiente).
+    let colAb = null;
+    try { colAb = colectaAbiertaVigente(); } catch (e) { colAb = null; }
+    if (vivo && colAb && Number(colAb.id) === Number(shipmentEnEdicionId)) {
+        const u = unidadesPlanHoy(vivo);
+        if (u === null) return sugeridoEdicionServidor(it, vivo);
+        if (!(u > 0)) return null;
+        const base = (typeof itemsOriginalesEdicion !== 'undefined' ? itemsOriginalesEdicion : [])
+            .filter(o => (it.inventory_id && o.inventory_id === it.inventory_id) || (it.sku && o.sku === it.sku) || (it.item_id && o.item_id === it.item_id))
+            .reduce((a, o) => a + (parseInt(o.units_to_send, 10) || 0), 0);
+        return base + u > (it.units_to_send || 0) ? base + u : null;
+    }
+    return sugeridoEdicionServidor(it, vivo);
 }
 
 // Lo contrario: sobra cuando el servidor marca exceso en la colecta (`exceso_colecta`, el mismo aviso "Con exceso de stock" del Resumen).
@@ -598,6 +614,37 @@ function accionHoyPorProducto() {
     } catch (e) { /* sin datos de colectas: queda la regla de siempre */ }
     return mapa;
 }
+
+// ── El plan de colectas manda (pedido de Guillermo, 2026-11-30) ─────────────────────────────────────
+// Cuánto sumar a la colecta abierta (o a la automática de hoy) lo dice el plan de dos colectas (colectaAutomaticaVirtual), con las fechas que
+// elija el usuario: la de hoy lleva lo justo hasta que entra la siguiente y el resto va en la siguiente. "Qué hacer hoy", el botón Agregar y
+// Editar envío leen este número; antes medían contra los días objetivo completos (sugerido_al_ingreso) y pedían "de más" lo que el plan
+// ya mandaba en la siguiente. El servidor sigue siendo la base del plan.
+let cachePlan = { t: 0 };
+function olvidarPlan() { cachePlan = { t: 0 }; }
+function planActual() {
+    const ahora = Date.now();
+    if (ahora - cachePlan.t > 1500) {
+        let hoy = null, sig = null;
+        try { hoy = colectaAutomaticaVirtual(); } catch (e) { hoy = null; }
+        try { sig = colectaSiguienteVirtual(); } catch (e) { sig = null; }
+        const mapa = {}, mapaSig = {};
+        (hoy ? hoy.filas : []).forEach(f => { mapa[f.it.id] = (mapa[f.it.id] || 0) + f.unidades; });
+        (sig ? sig.filas : []).forEach(f => { mapaSig[f.it.id] = (mapaSig[f.it.id] || 0) + f.unidades; });
+        cachePlan = { t: ahora, hoy: hoy, sig: sig, mapa: mapa, mapaSig: mapaSig };
+    }
+    return cachePlan;
+}
+// Sin ritmo de venta el producto no entra en el plan: ahí manda lo que dice el servidor (null = el plan no sabe).
+function unidadesPlanHoy(it) {
+    if (!(Number(it && it.vpd) > 0) || it.pausado) return null;
+    return (planActual().mapa || {})[it.id] || 0;
+}
+function faltaHoy(it) {
+    const u = unidadesPlanHoy(it);
+    return u === null ? Math.max(0, Math.round(Number(it.sugerido_al_ingreso) || 0)) : u;
+}
+function unidadesPlanSiguiente(it) { return (planActual().mapaSig || {})[it.id] || 0; }
 
 function requiereColectaHoy(it, mapa) {
     const a = (mapa || accionHoyPorProducto())[it.id];
@@ -846,7 +893,8 @@ function mostrarDetalleSegmento(ev, grupo) {
         const nombre = escapeHtml(it.title) + (it.variation_name ? ` (${escapeHtml(it.variation_name)})` : '');
         let dato = '';
         if (grupo === 'urgentes' || grupo === 'pronto') {
-            dato = it.sugerido_al_ingreso > 0 ? `<b>${escapeHtml(it.sugerido_al_ingreso)} u.</b>` : 'Revisar';
+            const u = faltaHoy(it);
+            dato = u > 0 ? `<b>${escapeHtml(u)} u.</b>` : (it.total_incoming > 0 ? 'Ya va en una colecta' : 'Revisar');
         } else if (grupo === 'deMas' || grupo === 'tranquilos') {
             const enCamino = Math.max(0, (it.total_incoming || 0));
             dato = `<b>${escapeHtml(Math.round(it.covered_days_left || 0))} días</b> <span class="pc-tip-sub">(${escapeHtml(it.current_stock || 0)} en Full + ${escapeHtml(enCamino)} en colectas)</span>`;
@@ -2775,6 +2823,7 @@ let retiroHoyElegido = null;
 try { retiroHoyElegido = window.localStorage.getItem('enviobot_retiro_hoy') || null; } catch (e) { /* sin almacenamiento */ }
 function fijarRetiroHoy(iso) {
     retiroHoyElegido = iso || null;
+    olvidarPlan();
     try {
         if (iso) window.localStorage.setItem('enviobot_retiro_hoy', iso); else window.localStorage.removeItem('enviobot_retiro_hoy');
     } catch (e) { /* sin almacenamiento */ }
@@ -3032,6 +3081,7 @@ let retiroAutomaticaElegido = null;
 try { retiroAutomaticaElegido = window.localStorage.getItem('enviobot_retiro_automatica') || null; } catch (e) { /* sin almacenamiento */ }
 function fijarRetiroAutomatica(iso) {
     retiroAutomaticaElegido = iso || null;
+    olvidarPlan();
     try {
         if (iso) window.localStorage.setItem('enviobot_retiro_automatica', iso); else window.localStorage.removeItem('enviobot_retiro_automatica');
     } catch (e) { /* sin almacenamiento */ }
@@ -3578,6 +3628,7 @@ function tarjetaRelojPerdidas() {
 }
 
 function renderizarPanelColecta() {
+    olvidarPlan();
     const cont = document.getElementById('panelColecta');
     if (!cont) return;
     if (!itemsData || itemsData.length === 0) {
@@ -3590,29 +3641,57 @@ function renderizarPanelColecta() {
     const hayColectas = (colectasData || []).length > 0;
     const maxFilas = 8;
 
-    // Qué hacer hoy: faltan y todavía no están en una colecta (urgentes primero)
-    const hacer = g.urgentes.slice().sort((a, b) => (a.days_left || 0) - (b.days_left || 0))
-        .map(it => ({ it, urgente: true }))
+    // Qué hacer hoy: lo que el plan pide sumar ahora (urgentes primero). Lo que ya va en una colecta y el plan no pide más no es tarea de hoy:
+    // si igual se queda sin stock antes de que entre, va aparte como aviso (eso no se arregla sumando unidades).
+    const plan = planActual();
+    const fechaPlan = n => n === null || n === undefined || !plan.hoy ? '' : fechaDeProyeccion(n, plan.hoy.hoy);
+    const retiroSig = plan.sig ? fechaDeProyeccion(plan.sig.retiro, plan.sig.hoy) : '';
+    const candidatos = g.urgentes.slice().sort((a, b) => (a.days_left || 0) - (b.days_left || 0)).map(it => ({ it, urgente: true }))
         .concat(g.pronto.slice().sort((a, b) => (a.days_left || 0) - (b.days_left || 0)).map(it => ({ it, urgente: false })));
+    const enColectaIds = new Set(g.enColecta.map(it => it.id));
+    const hacer = candidatos.filter(x => faltaHoy(x.it) > 0 || unidadesPlanHoy(x.it) === null || (!enColectaIds.has(x.it.id) && !(x.it.total_incoming > 0)));
+    const antesDeEntrar = candidatos.filter(x => !hacer.includes(x) && x.urgente);
     let htmlHacer;
     if (hacer.length === 0) {
-        htmlHacer = '<div class="pc-vacio">Hoy no tenés nada pendiente.</div>';
+        htmlHacer = '<div class="pc-vacio">Hoy no tenés nada pendiente: lo que falta ya va en las colectas del plan.</div>';
     } else {
-        htmlHacer = hacer.slice(0, maxFilas).map(({ it, urgente }) => filaConBarra(it, {
-            icono: iconoSvg(urgente ? 'alerta' : 'reloj', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
-            derecha: it.sugerido_al_ingreso > 0
-                ? (colAbierta ? `Agregar ${escapeHtml(it.sugerido_al_ingreso)} u. a la colecta del ${escapeHtml(formatearFechaCorta(colAbierta.fecha_retiro))} <button type="button" class="pc-btn-sumar" onclick="event.stopPropagation(); sumarAColectaAbierta(${Number(it.id)})">Agregar</button>` : `Mandar ${escapeHtml(it.sugerido_al_ingreso)} u. en la próxima colecta`)
-                : 'Revisar',
-            dias: it.current_stock > 0 ? it.days_left : 0,
-            claseBarra: urgente ? 'pc-fill-danger' : 'pc-fill-warn',
-            nota: it.current_stock > 0
-                ? `Te alcanza para ${Math.round(it.days_left || 0)} ${Math.round(it.days_left || 0) === 1 ? 'día' : 'días'}. Objetivo: ${escapeHtml(it.target_stock_days)} días.`
-                : `Sin stock hoy. Objetivo: ${escapeHtml(it.target_stock_days)} días.`
-        })).join('');
+        htmlHacer = hacer.slice(0, maxFilas).map(({ it, urgente }) => {
+            const u = faltaHoy(it), us = unidadesPlanSiguiente(it), sinPlan = unidadesPlanHoy(it) === null;
+            const resto = us > 0 && retiroSig ? ` <span class="pc-fila-resto">(el resto, ${escapeHtml(us)} u., en la siguiente del ${escapeHtml(retiroSig)})</span>` : '';
+            let derecha;
+            if (u > 0) derecha = colAbierta
+                ? `Agregar ${escapeHtml(u)} u. a la colecta del ${escapeHtml(formatearFechaCorta(colAbierta.fecha_retiro))}${resto} <button type="button" class="pc-btn-sumar" onclick="event.stopPropagation(); sumarAColectaAbierta(${Number(it.id)})">Agregar</button>`
+                : (sinPlan || !plan.hoy || plan.hoy.retiro === null ? `Mandar ${escapeHtml(u)} u. en la próxima colecta` : `Mandar ${escapeHtml(u)} u. en la colecta del ${escapeHtml(fechaPlan(plan.hoy.retiro))}${resto}`);
+            else derecha = us > 0 && retiroSig ? `Mandar ${escapeHtml(us)} u. en la colecta del ${escapeHtml(retiroSig)}` : 'Revisar';
+            return filaConBarra(it, {
+                icono: iconoSvg(urgente ? 'alerta' : 'reloj', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
+                derecha: derecha,
+                dias: it.current_stock > 0 ? it.days_left : 0,
+                claseBarra: urgente ? 'pc-fill-danger' : 'pc-fill-warn',
+                nota: it.current_stock > 0
+                    ? `Te alcanza para ${Math.round(it.days_left || 0)} ${Math.round(it.days_left || 0) === 1 ? 'día' : 'días'}. Objetivo: ${escapeHtml(it.target_stock_days)} días.`
+                    : `Sin stock hoy. Objetivo: ${escapeHtml(it.target_stock_days)} días.`
+            });
+        }).join('');
         if (hacer.length > maxFilas) {
             htmlHacer += `<div class="pc-mas">Y ${hacer.length - maxFilas} más. <a onclick="irAEstado('action_required')">Verlos en la lista completa</a></div>`;
         }
     }
+    const htmlAntesDeEntrar = antesDeEntrar.length === 0 ? '' : seccionPanel(
+        'Ya van en una colecta, pero se quedan sin stock antes de que entre',
+        antesDeEntrar.map(({ it }) => {
+            const col = colectaConItem(it) || colAbierta;
+            const us = unidadesPlanSiguiente(it);
+            return filaConBarra(it, {
+                icono: iconoSvg('alerta', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
+                derecha: col ? `Va en la colecta del ${escapeHtml(formatearFechaCorta(col.fecha_retiro))}` : 'Ya va en una colecta',
+                claseDerecha: 'pc-info',
+                dias: it.current_stock > 0 ? it.days_left : 0,
+                claseBarra: 'pc-fill-danger',
+                nota: `Te alcanza para ${Math.round(it.days_left || 0)} ${Math.round(it.days_left || 0) === 1 ? 'día' : 'días'} y la colecta entra después: esos días no se arreglan sumando unidades.` +
+                    (us > 0 && retiroSig ? ` Lo que falta para tu objetivo (${us} u.) va en la colecta siguiente del ${retiroSig}.` : '')
+            });
+        }).join(''), antesDeEntrar.length);
 
     // Ya en la colecta, pero se manda de más: conviene sacar
     const deMasEnColecta = g.enColecta.filter(it => it.exceso_colecta);
@@ -3664,6 +3743,7 @@ function renderizarPanelColecta() {
         + tarjetaEquilibrio()
         + htmlSacar
         + seccionPanel('Qué hacer hoy', htmlHacer, hacer.length)
+        + htmlAntesDeEntrar
         + htmlAjustar
         + htmlDeMas;
     cont.style.display = 'flex';
@@ -6425,6 +6505,8 @@ window.verificarAlertasStockEdicion = verificarAlertasStockEdicion;
 // Unidades a sumar a una colecta: las mismas que muestra el panel ("Agregar N u. a la colecta"). Si el panel no
 // tiene sugerencia para ese producto, la cuenta de siempre (25 días de ritmo menos el stock).
 function unidadesASumarEnEdicion(it) {
+    const plan = unidadesPlanHoy(it);
+    if (plan !== null && plan > 0) return plan;
     if ((it.sugerido_al_ingreso || 0) > 0) return Math.round(it.sugerido_al_ingreso);
     const vpd = parseFloat(it.vpd) || 0;
     const stock = parseInt(it.current_stock, 10) || 0;
