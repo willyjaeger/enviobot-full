@@ -747,9 +747,9 @@ process.stdout.write(tip.innerHTML);
         col = self._col(4, 4, True)
         col['productos'] = [{'titulo': 'Avena', 'sku': '04091', 'unidades': 32}]
         html = self._correr([avena], None, [col])['html']
-        self.assertNotIn('Agregar 14 u.', html)                       # ya no sale del objetivo completo del servidor...
-        self.assertIn('(el resto, ', html)                             # ...sino del plan: lo de esta colecta y el resto en la siguiente
-        self.assertIn('en la siguiente del', html)
+        self.assertNotIn('Agregar 14 u.', html)                       # ya no sale del objetivo completo del servidor
+        self.assertNotIn('u. a la colecta del', html)                  # la colecta armada alcanza hasta la siguiente: no pide sumar nada
+        self.assertNotIn('Ya en tu colecta, pero conviene ajustar', html)
 
     def test_si_hay_una_abierta_el_ajuste_apunta_a_ella(self):
         corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)

@@ -3096,7 +3096,10 @@ function contextoSiguiente(base, retiroISO) {
     const hoy = base.hoy, dem = demoraAcreditacionDias(), colAb = colectaAbiertaVigente();
     const hoy0 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
     const colectas = colectasEfectivas();
-    const filasHoy = base.filas.map(f => ({ it: f.it, unidades: f.unidades }));
+    // Con una colecta abierta (ya armada), la fecha de la siguiente sale de lo que esa colecta YA lleva: no se supone que se le suman
+    // los días objetivo completos. Si se suponía eso, la siguiente quedaba más lejos y el plan pedía sumar a la abierta para llegar
+    // (caso real 2026-11-30: colecta del 04/12 armada con el plan y a la noche pedía 13 productos más).
+    const filasHoy = base.real ? [] : base.filas.map(f => ({ it: f.it, unidades: f.unidades }));
     const transitoHoy = filasHoy.length ? (Number(filasHoy[0].it.transit_delay_days) || 0) : 0;
     const retiroHoy = base.retiro !== null && base.retiro !== undefined ? base.retiro
         : (colAb && colAb.fecha_retiro ? Math.max(0, diasEntreFechas(hoy0, parsearFechaLocal(colAb.fecha_retiro)))
