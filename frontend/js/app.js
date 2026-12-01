@@ -754,7 +754,7 @@ function identificacionItem(it) {
         const tipo = ch.is_catalog ? 'Catálogo' : (ch.type_label || (ch.listing_type === 'gold_pro' ? 'Premium' : (ch.listing_type ? 'Clásica' : '')));
         const pausada = (ch.status || 'active') !== 'active' ? ' (pausada)' : '';
         const url = /^https?:\/\//.test(ch.permalink || '') ? ch.permalink : 'https://articulo.mercadolibre.com.ar/' + encodeURIComponent(ch.item_id);
-        return '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir la publicación en Mercado Libre">' + escapeHtml(ch.item_id) + '</a>' +
+        return '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener" data-cuenta-ml="' + escapeHtml(it.account_nickname || '') + '" onclick="event.stopPropagation()" title="Abrir la publicación en Mercado Libre">' + escapeHtml(ch.item_id) + '</a>' +
             (tipo ? ' ' + escapeHtml(tipo) : '') + pausada;
     });
     return '<span>SKU ' + datoCopiable(it.sku || 'sin SKU', true) + '</span>' +
@@ -2507,6 +2507,75 @@ function resaltarSerie(id, clave) {
 
 const URL_ML_INBOUNDS = 'https://vendedores.mercadolibre.com.ar/shipping/inbounds';
 
+// ── Mercado Libre en la ventana de cada cuenta (pedido de Guillermo, 2026-11-30) ─────────────────────
+// Si en esta PC está el programa EnvioBot (agente 1.0.23 o más nuevo, el de Pedidos), todo lo que abre Mercado Libre va a una ventana
+// con la sesión guardada de la cuenta que corresponde: la primera vez se entra con esa cuenta y después ya queda. Sin el programa (o en el
+// celular) se abre como siempre, en una pestaña. Se pregunta al programa una vez al cargar, así el clic decide en el momento (si se
+// esperara la respuesta, el navegador bloquearía la pestaña).
+const AGENTE_LOCAL = 'http://127.0.0.1:18234';
+let ventanasML = null;   // null: todavía no se sabe; true: abre el programa; false: pestaña de siempre
+function detectarVentanasML() {
+    if (ventanasML !== null || typeof fetch === 'undefined' || typeof AbortController === 'undefined') return;
+    ventanasML = false;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 1500);
+    fetch(AGENTE_LOCAL + '/ml_ventanas', { signal: ctrl.signal })
+        .then(r => r.json()).then(d => { ventanasML = !!(d && d.ok && d.navegador); })
+        .catch(() => { ventanasML = false; })
+        .finally(() => clearTimeout(t));
+}
+function esUrlML(url) {
+    try {
+        const u = new URL(url, window.location.href);
+        return u.protocol === 'https:' && /(^|\.)mercadolibre\.com(\.ar)?$/i.test(u.hostname);
+    } catch (e) { return false; }
+}
+// Cuenta de ML a usar cuando la pantalla no dice otra: la elegida arriba o, si hay una sola, esa.
+function cuentaMLActual() {
+    const cuentas = (typeof currentUser !== 'undefined' && currentUser && currentUser.ml_accounts) || [];
+    const elegida = typeof currentAccount !== 'undefined' && currentAccount && currentAccount !== 'all' ? cuentas.find(a => String(a.id) === String(currentAccount)) : null;
+    const c = elegida || (cuentas.length === 1 ? cuentas[0] : null);
+    return c ? String(c.ml_nickname || c.ml_user_id || '') : '';
+}
+// La cuenta de varios productos: la de la mayoría.
+function cuentaMLDeItems(items) {
+    const n = {};
+    (items || []).forEach(it => { const c = it && it.account_nickname; if (c) n[c] = (n[c] || 0) + 1; });
+    const claves = Object.keys(n);
+    return claves.length ? claves.sort((a, b) => n[b] - n[a])[0] : cuentaMLActual();
+}
+function pedirVentanaML(url, cuenta) {
+    fetch(AGENTE_LOCAL + '/abrir_ml_cuenta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url, cuenta: cuenta }) })
+        .then(r => r.json())
+        .then(d => {
+            if (d && d.ok) showToast('Se abrió Mercado Libre en la ventana de la cuenta ' + cuenta + '. La primera vez entrá con esa cuenta; después ya queda.', 'success', 7000);
+            else throw new Error('no');
+        })
+        .catch(() => { ventanasML = false; showToast('No se pudo abrir la ventana de la cuenta. Tocá de nuevo para abrirlo en una pestaña.', 'error', 7000); });
+}
+// Abre una página de ML: en la ventana de la cuenta si se puede; si no, en una pestaña. Devuelve false si el navegador bloqueó la pestaña.
+function abrirURLML(url, cuenta) {
+    cuenta = cuenta || cuentaMLActual();
+    if (ventanasML === true && cuenta && esUrlML(url)) { pedirVentanaML(url, cuenta); return true; }
+    return !!window.open(url, '_blank', 'noopener');
+}
+// Cualquier link a Mercado Libre del panel pasa por acá (clic común, sin Ctrl ni rueda). La cuenta sale de data-cuenta-ml del link o de
+// lo que lo rodea; si no, la elegida arriba.
+if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', function (ev) {
+        if (ventanasML !== true || ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+        const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+        if (!a || !esUrlML(a.href)) return;
+        const marca = a.closest('[data-cuenta-ml]');
+        const cuenta = (marca && marca.getAttribute('data-cuenta-ml')) || cuentaMLActual();
+        if (!cuenta) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        pedirVentanaML(a.href, cuenta);
+    }, true);
+    detectarVentanasML();
+}
+
 function urlEnvioMl(codigo) {
     const m = /^ML-(\d{5,})$/.exec(String(codigo || '').trim());
     return m ? `${URL_ML_INBOUNDS}/${m[1]}/details` : URL_ML_INBOUNDS;
@@ -2540,6 +2609,7 @@ function cerrarColectaEnMl() {
 
 // Ventana previa a abrir Mercado Libre: la colecta es de una cuenta y ML solo la muestra con esa cuenta.
 function abrirColectaEnMl(url, cuenta) {
+    if (ventanasML === true && cuenta) { pedirVentanaML(url, cuenta); return; }
     const previo = document.getElementById('pc-modal-ml');
     if (previo) previo.remove();
     const modal = document.createElement('div');
@@ -3102,7 +3172,7 @@ async function subirBorradorAML(cual) {
     let v;
     try { v = cual === 'siguiente' ? colectaSiguienteVirtual() : colectaAutomaticaVirtual(); } catch (e) { v = null; }
     if (!v || !v.filas.length) { showToast('No hay productos para subir.', 'error'); return; }
-    const pestana = window.open(URL_ML_SUBIR_PLANILLA, '_blank', 'noopener');
+    const pestana = abrirURLML(URL_ML_SUBIR_PLANILLA, cuentaMLDeItems(v.filas.map(f => f.it)));
     const r = await descargarPlanillaML(v.filas.map(f => ({ it: f.it, unidades: f.unidades })), cual === 'siguiente' ? 'siguiente' : '');
     if (r.ok) showToast(`Se bajó ${r.nombre} (${r.productos} productos, ${r.unidades} u.). ${pestana ? 'Se abrió Mercado Libre en otra pestaña' : 'Abrí Mercado Libre'}: tocá "Adjuntá la planilla" y elegí ese archivo de tus Descargas.`, 'success', 15000);
 }
@@ -4639,15 +4709,15 @@ function renderizarTabla() {
             const chItems = it.channels.map(ch => {
                 const typeLabel = ch.is_catalog ? 'Catálogo' : (ch.type_label || (ch.listing_type === 'gold_pro' ? 'Premium' : 'Clásica'));
                 const pausadaCh = (ch.status || 'active') !== 'active' ? ' <span class="tag-pausada">pausada</span>' : '';
-                return `<a href="${ch.permalink}" target="_blank" class="channel-pill" onclick="event.stopPropagation();">${typeLabel}</a>${pausadaCh}`;
+                return `<a href="${ch.permalink}" target="_blank" class="channel-pill" data-cuenta-ml="${escapeHtml(it.account_nickname || '')}" onclick="event.stopPropagation();">${typeLabel}</a>${pausadaCh}`;
             });
             channelsHtml = chItems.join(' · ');
         } else if (it.permalink) {
-            channelsHtml = `<a href="${it.permalink}" target="_blank" class="channel-pill" onclick="event.stopPropagation();">${it.item_id}</a>`;
+            channelsHtml = `<a href="${it.permalink}" target="_blank" class="channel-pill" data-cuenta-ml="${escapeHtml(it.account_nickname || '')}" onclick="event.stopPropagation();">${it.item_id}</a>`;
         }
 
         const meliCodeText = it.inventory_id ? `<span>·</span> <span>Cód: ${datoCopiable(it.inventory_id, false)}</span>` : '';
-        const meliItemLink = (it.item_id && (!it.channels || it.channels.length === 0)) ? '' : (it.item_id ? `<span>·</span> <a href="${it.permalink || `https://articulo.mercadolibre.com.ar/${it.item_id}`}" target="_blank" class="channel-pill" onclick="event.stopPropagation();">${it.item_id}</a>` : '');
+        const meliItemLink = (it.item_id && (!it.channels || it.channels.length === 0)) ? '' : (it.item_id ? `<span>·</span> <a href="${it.permalink || `https://articulo.mercadolibre.com.ar/${it.item_id}`}" target="_blank" class="channel-pill" data-cuenta-ml="${escapeHtml(it.account_nickname || '')}" onclick="event.stopPropagation();">${it.item_id}</a>` : '');
 
         let incomingSummary = '';
         const incUnits = (it.in_process_stock || 0) + (it.in_transit_stock || 0) + (it.in_preparation_stock || 0);
@@ -5575,7 +5645,7 @@ async function subirColectaAML() {
     try {
         const r = await descargarPlanillaML();
         if (!r.ok) return;
-        const pestana = window.open(URL_ML_SUBIR_PLANILLA, '_blank', 'noopener');
+        const pestana = abrirURLML(URL_ML_SUBIR_PLANILLA);
         mostrarPlanillaLista(r, !pestana);
     } finally {
         if (boton) boton.disabled = false;
@@ -5588,7 +5658,7 @@ function mostrarPlanillaLista(r, pestanaBloqueada) {
     if (!cartel) return;
     cartel.style.display = 'block';
     cartel.innerHTML = `<div class="planilla-lista-titulo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Se descargó la planilla: ${escapeHtml(r.nombre)}</div>
-        <div class="planilla-lista-sub">${escapeHtml(r.productos)} ${r.productos === 1 ? 'producto' : 'productos'}, ${escapeHtml(r.unidades)} unidades. ${pestanaBloqueada ? 'Tu navegador bloqueó la pestaña de Mercado Libre: tocá "Abrir Mercado Libre".' : 'Se abrió Mercado Libre en otra pestaña.'}</div>
+        <div class="planilla-lista-sub">${escapeHtml(r.productos)} ${r.productos === 1 ? 'producto' : 'productos'}, ${escapeHtml(r.unidades)} unidades. ${pestanaBloqueada ? 'Tu navegador bloqueó la pestaña de Mercado Libre: tocá "Abrir Mercado Libre".' : (ventanasML === true ? 'Se abrió Mercado Libre en la ventana de la cuenta.' : 'Se abrió Mercado Libre en otra pestaña.')}</div>
         <ol class="planilla-lista-pasos"><li>En Mercado Libre tocá <strong>Adjuntá la planilla</strong> (o arrastrá el archivo).</li><li>Elegí <strong>${escapeHtml(r.nombre)}</strong>, que está en tus Descargas.</li><li>Revisá el plan que arma Mercado Libre y confirmalo ahí.</li></ol>
         <div class="planilla-lista-acciones"><a class="btn btn-secondary btn-sm" href="${URL_ML_SUBIR_PLANILLA}" target="_blank" rel="noopener">Abrir Mercado Libre</a><button type="button" class="btn btn-secondary btn-sm" onclick="descargarPlanillaML()">Descargar la planilla otra vez</button></div>`;
 }

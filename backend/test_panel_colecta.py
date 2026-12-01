@@ -433,6 +433,37 @@ process.stdout.write(JSON.stringify({ ant: ant.filas[0].dias, esperadoAnt: 3 + (
         self.assertIn('Mes anterior', d['html'])
         self.assertIn('aria-pressed="true"', d['html'])
 
+    def test_mercado_libre_se_abre_en_la_ventana_de_la_cuenta(self):
+        # Pedido de Guillermo (2026-11-30): si el programa EnvioBot está en la PC, ML se abre en la ventana de la cuenta; si no, en una pestaña.
+        harness = r"""
+const vm = require('vm');
+const pedidos = [], pestanas = [];
+const ctx = { document: { getElementById: () => null }, setInterval: () => 1, Date, Math, String, console, URL,
+  window: { location: { href: 'https://full.enviobot.com.ar/' }, open: (u) => { pestanas.push(u); return {}; } },
+  fetch: (u, o) => { pedidos.push({ u: u, body: o && o.body }); return Promise.resolve({ json: () => ({ ok: true }) }); },
+  showToast: () => {} };
+vm.createContext(ctx);
+vm.runInContext(require('fs').readFileSync(process.argv[1], 'utf8'), ctx);
+vm.runInContext("currentUser = { ml_accounts: [{ id: 1, ml_nickname: 'MISTERNUT' }] }; ventanasML = true;", ctx);
+ctx.abrirURLML('https://vendedores.mercadolibre.com.ar/shipping/import/excel/upload');
+ctx.abrirURLML('https://vendedores.mercadolibre.com.ar/x', 'OTRA');
+vm.runInContext("ventanasML = false;", ctx);
+ctx.abrirURLML('https://vendedores.mercadolibre.com.ar/y');
+const cuenta = ctx.cuentaMLDeItems([{ account_nickname: 'B' }, { account_nickname: 'A' }, { account_nickname: 'B' }]);
+setTimeout(() => process.stdout.write(JSON.stringify({ pedidos: pedidos, pestanas: pestanas, cuenta: cuenta,
+  esML: [ctx.esUrlML('https://articulo.mercadolibre.com.ar/MLA-1'), ctx.esUrlML('https://mercadolibre.com.ar.malo.com/'), ctx.esUrlML('http://mercadolibre.com.ar/')] })), 20);
+"""
+        r = subprocess.run([NODE, '-e', harness, self.src_path], capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        abrir = [p for p in d['pedidos'] if p['u'].endswith('/abrir_ml_cuenta')]
+        self.assertEqual(len(abrir), 2)
+        self.assertEqual(json.loads(abrir[0]['body'])['cuenta'], 'MISTERNUT')   # sin otra pista, la cuenta conectada
+        self.assertEqual(json.loads(abrir[1]['body'])['cuenta'], 'OTRA')
+        self.assertEqual(d['pestanas'], ['https://vendedores.mercadolibre.com.ar/y'])   # sin el programa, pestaña de siempre
+        self.assertEqual(d['cuenta'], 'B')
+        self.assertEqual(d['esML'], [True, False, False])
+
     def test_evolucion_de_quiebres_dice_si_mejoramos_o_empeoramos(self):
         harness = r"""
 const vm = require('vm');
@@ -1545,7 +1576,7 @@ class TestBotonUnicoSubirAML(unittest.TestCase):
     def test_un_clic_descarga_y_abre_mercado_libre_y_avisa(self):
         js = _leer(os.path.join('js', 'app.js'))
         cuerpo = js[js.index('async function subirColectaAML'):js.index('window.subirColectaAML')]
-        self.assertLess(cuerpo.index('descargarPlanillaML()'), cuerpo.index('window.open(URL_ML_SUBIR_PLANILLA'))   # primero baja, después abre
+        self.assertLess(cuerpo.index('descargarPlanillaML()'), cuerpo.index('abrirURLML(URL_ML_SUBIR_PLANILLA'))   # primero baja, después abre
         self.assertIn('mostrarPlanillaLista(', cuerpo)
         aviso = js[js.index('function mostrarPlanillaLista'):js.index('// ── Confirmar y Despachar Envío')]
         for esperado in ('Se descargó la planilla', 'Adjuntá la planilla', 'Abrir Mercado Libre', 'bloqueó la pestaña'):
