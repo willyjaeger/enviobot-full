@@ -107,6 +107,44 @@
         };
     }
 
+    // ── El mismo plan que el panel de escritorio (2026-11-30) ──────────────────
+    // El teléfono carga app.js tal cual, sin pantalla (como lo cargan los tests), y le pide el plan de dos colectas: qué sumar hoy, la colecta
+    // de hoy y la siguiente, y la facturación perdida. Así las dos versiones dicen siempre lo mismo. Si no carga, queda el cálculo de antes.
+    const MOTOR_V = '20261123_25';
+    let motor = null, motorPromesa = null;
+    function cargarMotor() {
+        if (motorPromesa) return motorPromesa;
+        const nada = () => {};
+        const clases = { add: nada, remove: nada, toggle: nada, contains: () => false };
+        const docFalso = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: nada, removeEventListener: nada,
+            readyState: 'loading', hidden: true, createElement: () => ({ style: {}, classList: clases, setAttribute: nada, appendChild: nada, remove: nada }),
+            body: { appendChild: nada, removeChild: nada, classList: clases }, documentElement: { setAttribute: nada, getAttribute: () => null, classList: clases, style: {} } };
+        const winFalso = { location: window.location, addEventListener: nada, removeEventListener: nada, open: () => null, innerWidth: 360, matchMedia: () => ({ matches: false, addEventListener: nada }) };
+        const exportar = ['planActual', 'accionHoyPorProducto', 'faltaHoy', 'unidadesPlanHoy', 'unidadesPlanSiguiente', 'colectaAutomaticaVirtual', 'colectaSiguienteVirtual',
+            'perdidaPorQuiebres', 'rangoReloj', 'olvidarPlan'];
+        const fin = '\n;return {' + exportar.map(n => n + ': typeof ' + n + " === 'function' ? " + n + ' : null').join(', ') +
+            ', cargar: function (d) { itemsData = (d.items || []).map(adaptarItemDesdeBackend); proximaColecta = d.proxima_colecta || null; colectasData = d.colectas || [];' +
+            ' colectasRecibidasData = d.colectas_recibidas || []; try { recalcularTodo(); } catch (e) {} olvidarPlan(); },' +
+            ' item: function (id) { return (itemsData || []).find(function (x) { return x.id === id; }) || null; } };';
+        motorPromesa = fetch('js/app.js?v=' + MOTOR_V).then(r => { if (!r.ok) throw new Error('motor'); return r.text(); }).then(src => {
+            const f = new Function('document', 'window', 'setInterval', 'setTimeout', 'fetch', 'alert', 'confirm', src + fin);
+            motor = f(docFalso, winFalso, () => 0, () => 0, () => Promise.reject(new Error('sin red')), nada, () => false);
+            return motor;
+        }).catch(e => { console.warn('Plan de escritorio no disponible:', e); motor = null; return null; });
+        return motorPromesa;
+    }
+    // Lo que el plan pide sumar hoy para un producto del teléfono (null = sin plan).
+    function planFalta(it) {
+        if (!motor || !motor.faltaHoy) return null;
+        const m = motor.item(it.id);
+        return m ? motor.faltaHoy(m) : null;
+    }
+    function planSiguiente(it) {
+        if (!motor || !motor.unidadesPlanSiguiente) return 0;
+        const m = motor.item(it.id);
+        return m ? motor.unidadesPlanSiguiente(m) : 0;
+    }
+
     // ── Regla única de "hay que mandar hoy" ─────────────────────────────────────
     // Copia de calcularIndiceQuiebres y vecinas de app.js: un producto es de hoy si, con lo que hay en Full y las colectas
     // cargadas, se queda sin stock ANTES de que una colecta nueva pueda llegar. Si cambia allá, cambia acá.
@@ -206,6 +244,8 @@
         return salida;
     }
     function unidadesParaObjetivo(f) {
+        const plan = planFalta(f.it);
+        if (plan !== null) return plan;
         const sug = Math.round(Number(f.it.sugerido_al_ingreso) || 0);
         if (sug > 0) return sug;
         const tope = Math.ceil((Number(f.proy && f.proy.vpd) || 0) * (Number(f.it.target_stock_days) || 0));
@@ -219,6 +259,20 @@
             r.ok.concat(r.hay_tiempo).forEach(f => { mapa[f.it.id] = 'ok'; });
             r.evitables.forEach(f => { mapa[f.it.id] = 'sumar'; });
             r.inevitables.forEach(f => { mapa[f.it.id] = 'rojo'; });
+            // El plan manda (igual que accionHoyPorProducto del escritorio): lo que el plan no pide sumar hoy no es tarea de hoy.
+            r.esperan = [];
+            if (motor && motor.accionHoyPorProducto) {
+                const plan = motor.accionHoyPorProducto();
+                const todos = r.evitables.concat(r.inevitables);
+                r.esperan = todos.filter(f => plan[f.it.id] === 'espera');
+                const cubiertos = todos.filter(f => plan[f.it.id] === 'ok');
+                r.evitables = r.evitables.filter(f => plan[f.it.id] === 'sumar');
+                r.inevitables = r.inevitables.filter(f => plan[f.it.id] === 'rojo');
+                r.perdidaEvitable = r.evitables.concat(r.inevitables).reduce((a, f) => a + (f.evitable || 0), 0);
+                r.perdidaInevitable = r.evitables.concat(r.inevitables).reduce((a, f) => a + (f.inevitable || 0), 0);
+                r.ok = r.ok.concat(cubiertos, r.esperan);
+                r.esperan.concat(cubiertos).forEach(f => { mapa[f.it.id] = 'ok'; });
+            }
             estado.indice = r; estado.mapaHoy = mapa; estado.hoy = hoy;
         } catch (e) { estado.indice = null; estado.mapaHoy = {}; estado.hoy = new Date(); }
     }
@@ -256,6 +310,9 @@
     }
     // Colecta de hoy: solo lo que no aguanta hasta la próxima colecta, con las unidades para llegar a los días objetivo.
     function colectaAutomatica() {
+        if (motor && motor.colectaAutomaticaVirtual) {
+            try { const v = motor.colectaAutomaticaVirtual(); return v && v.filas.length ? v : null; } catch (e) { /* cálculo de antes */ }
+        }
         const r = estado.indice;
         if (!r) return null;
         const filas = r.evitables.concat(r.inevitables).map(f => ({ it: f.it, unidades: unidadesParaObjetivo(f), quiebre: f.primerQuiebre }));
@@ -263,6 +320,9 @@
         return { filas: filas, productos: filas.length, unidades: filas.reduce((a, f) => a + f.unidades, 0), hoy: estado.hoy };
     }
     function colectaSiguiente() {
+        if (motor && motor.colectaSiguienteVirtual) {
+            try { return motor.colectaSiguienteVirtual(); } catch (e) { /* cálculo de antes */ }
+        }
         const hoy = new Date(), dem = demoraAcreditacion(), colAb = colectaAbierta(), colectas = estado.colectas;
         const hoy0 = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
         const r = calcularIndiceQuiebres(estado.items, colectas, hoy, dem, DIAS_INDICE_QUIEBRES, colAb);
@@ -437,7 +497,7 @@
         const rojo = f.inevitable >= 0.5;
         const color = rojo ? 'var(--crit)' : 'var(--warn)';
         return `<button class="prod" data-prod="${idx}"><div class="info"><div class="tit">${esc(tituloItem(f.it))}</div>
-            <div class="sub"><span class="etiqueta" style="--c:${color}">${NF.format(unidadesParaObjetivo(f))} u.</span>Sin stock el ${fechaProy(f.primerQuiebre, estado.hoy)}${rojo ? ' · días sin stock antes de que entre' : ''}</div></div></button>`;
+            <div class="sub"><span class="etiqueta" style="--c:${color}">${NF.format(unidadesParaObjetivo(f))} u.</span>Sin stock el ${fechaProy(f.primerQuiebre, estado.hoy)}${rojo ? ' · días sin stock antes de que entre' : ''}${planSiguiente(f.it) > 0 ? ` · el resto (${NF.format(planSiguiente(f.it))} u.) en la siguiente` : ''}</div></div></button>`;
     }
 
     function tarjetaMeta() {
@@ -456,6 +516,9 @@
             sub = (colAb ? `Se puede editar hasta el ${limiteLargo(colAb.limite_edicion)}. ` : '') +
                 `Venta que se perdería si no lo hacés: ${txtPct(pct(r.perdidaEvitable + r.perdidaInevitable))} (unas ${NF.format(Math.round(r.perdidaEvitable + r.perdidaInevitable))} unidades en 4 semanas).` +
                 (nRojo ? ` ${pluralizar(nRojo, 'producto va', 'productos van')} a estar unos días sin stock antes de que pueda entrar mercadería.` : '');
+        } else if ((r.esperan || []).length > 0) {
+            titulo = 'Hoy no tenés que sumar nada: lo que falta ya va en las colectas del plan';
+            sub = `${pluralizar(r.esperan.length, 'producto ya va', 'productos ya van')} en una colecta, pero va${r.esperan.length === 1 ? '' : 'n'} a estar unos días sin stock antes de que entre. Eso no se arregla sumando unidades.`;
         } else if (nTiempo > 0) {
             const primero = r.hay_tiempo[0];
             titulo = 'Hoy no tenés nada urgente';
@@ -490,12 +553,40 @@
                 <div class="apilado">${lista.slice(0, 6).map(filaHoy).join('')}</div>
                 ${lista.length > 6 ? `<a class="enlace-centro" href="#" data-ir="colecta">Ver los ${lista.length}</a>` : ''}</section>`;
         }
+        if ((r.esperan || []).length) {
+            html += `<section class="card"><h2>Ya van en una colecta</h2><div class="chico" style="margin-bottom:12px">Se quedan unos días sin stock antes de que entre: no se arregla sumando unidades.</div>
+                <div class="apilado">${r.esperan.slice(0, 6).map(f => `<button class="prod" data-prod="${estado.items.indexOf(f.it)}"><div class="info"><div class="tit">${esc(tituloItem(f.it))}</div>
+                <div class="sub"><span class="etiqueta" style="--c:var(--camino)">Ya en colecta</span>Sin stock el ${fechaProy(f.primerQuiebre, estado.hoy)}</div></div></button>`).join('')}</div></section>`;
+        }
         if (r.hay_tiempo.length) {
             html += `<section class="card"><h2>Con tiempo</h2><div class="chico" style="margin-bottom:12px">No hace falta hoy, pero armá la colecta antes de la fecha.</div>
                 <div class="apilado">${r.hay_tiempo.slice(0, 4).map(f => `<button class="prod" data-prod="${estado.items.indexOf(f.it)}"><div class="info"><div class="tit">${esc(tituloItem(f.it))}</div>
                 <div class="sub"><span class="etiqueta" style="--c:var(--camino)">Antes del ${fechaProy(Math.max(0, f.fechaLimite), estado.hoy)}</span>Sin stock el ${fechaProy(f.primerQuiebre, estado.hoy)}</div></div></button>`).join('')}</div></section>`;
         }
         return html;
+    }
+
+    // Facturación perdida por quiebres: la misma cuenta que el escritorio, con últimos 30 días, mes anterior o mes en curso.
+    let rangoReloj = '30d';
+    function tarjetaPerdidas() {
+        if (!motor || !motor.perdidaPorQuiebres || !motor.rangoReloj) return '';
+        let r;
+        try { r = motor.perdidaPorQuiebres(motor.rangoReloj(rangoReloj)); } catch (e) { return ''; }
+        const peso = n => '$ ' + NF.format(Math.round(n));
+        const n = r.filas.length;
+        const opciones = [['30d', '30 días'], ['mesAnt', 'Mes anterior'], ['mesAct', 'Este mes']];
+        const selector = `<div class="filtros">${opciones.map(o => `<button class="chip${o[0] === rangoReloj ? ' activo' : ''}" data-reloj="${o[0]}">${o[1]}</button>`).join('')}</div>`;
+        let monto, sub;
+        if (!n) { monto = 'Sin quiebres'; sub = 'Ningún producto se quedó sin stock en los días registrados.'; }
+        else if (!r.hayPrecios) { monto = NF.format(r.unidades) + ' u. sin vender'; sub = 'Todavía no están los precios de tus publicaciones.'; }
+        else {
+            monto = peso(r.plata);
+            sub = `${pluralizar(n, 'producto se quedó', 'productos se quedaron')} sin stock (unas ${NF.format(r.unidades)} u. sin vender)` + (r.vendido > 0 ? `: el ${(r.pct * 100).toFixed(1).replace('.', ',')} % de lo que se podía vender.` : '.');
+        }
+        const lista = n ? `<details class="desplegable"><summary>Ver ${n === 1 ? 'el producto' : 'los ' + n + ' productos'}</summary>${r.filas.map(f => `<div class="lin"><span class="n">${esc(f.it.title || f.it.sku)}<small>${f.dias} ${f.dias === 1 ? 'día' : 'días'} sin stock</small></span><span class="v">${f.plata !== null ? peso(f.plata) : 'sin precio'}</span></div>`).join('')}</details>` : '';
+        return `<section class="card"><h2>Facturación perdida por quiebres</h2>${selector}
+            <div class="chico" style="margin:6px 0 2px">${esc(r.rango.titulo.charAt(0).toUpperCase() + r.rango.titulo.slice(1))}</div>
+            <div class="monto-perdido${n && r.hayPrecios ? ' malo' : ''}">${esc(monto)}</div><p class="chico">${esc(sub)}</p>${lista}</section>`;
     }
 
     function vistaResumen() {
@@ -543,7 +634,7 @@
             </div></section>`;
         }
 
-        return meta + tarjetaQueHacerHoy() + cardColecta + estadoCard + cardVentas;
+        return tarjetaPerdidas() + meta + tarjetaQueHacerHoy() + cardColecta + estadoCard + cardVentas;
     }
 
     function subTexto(it) {
@@ -612,6 +703,8 @@
             if (primero) rec += diaAb <= primero.quiebre
                 ? ` Llega a tiempo: el primero en quedarse sin stock es ${nom} (${fechaProy(primero.quiebre, hoy)}).`
                 : ` Es la más rápida, pero ${nom} se queda sin stock el ${fechaProy(primero.quiebre, hoy)} y la colecta entra ${dias(diaAb - primero.quiebre)} después.`;
+        } else if (v.retiro !== undefined && v.retiro !== null) {
+            rec = `Retiro: ${fechaProy(v.retiro, hoy)}${v.movida ? ' (fecha elegida a mano en el panel)' : ''}.` + (primero ? ` El primero en quedarse sin stock es ${nom} (${fechaProy(primero.quiebre, hoy)}).` : '');
         } else {
             const it0 = (primero || v.filas[0] || {}).it || {};
             const viaje = (Number(it0.transit_delay_days) || 0) + dem;
@@ -624,11 +717,11 @@
                 rec = `No hay colecta abierta. El primer retiro posible es el ${fechaProy(masRapido, hoy)} y queda en venta el ${fechaProy(masRapido + viaje, hoy)}.`;
             }
         }
-        const filas = v.filas.map(f => `<div class="lin"><span class="n">${esc(tituloItem(f.it))}<small>${f.quiebre !== null && f.quiebre !== undefined ? 'Sin stock el ' + fechaProy(f.quiebre, hoy) + '. ' : ''}Cubre ${f.it.target_stock_days} días</small></span><span class="v">${NF.format(f.unidades)} u.</span></div>`).join('');
+        const filas = v.filas.map(f => `<div class="lin"><span class="n">${esc(tituloItem(f.it))}<small>${f.quiebre !== null && f.quiebre !== undefined ? 'Sin stock el ' + fechaProy(f.quiebre, hoy) + '. ' : ''}${motor ? '' : 'Cubre ' + f.it.target_stock_days + ' días'}</small></span><span class="v">${NF.format(f.unidades)} u.</span></div>`).join('');
         return `<section class="card"><h2>${colAb ? 'Agregar a la colecta ' + esc(numeroColecta(colAb)) : 'Colecta automática (borrador)'}</h2>
             <div class="tit-auto">${pluralizar(v.productos, 'producto', 'productos')}, ${NF.format(v.unidades)} unidades</div>
             <p class="chico"><b>${esc(rec)}</b></p>
-            <p class="chico">Solo entran los productos que no aguantan hasta la próxima colecta; cada uno con las unidades para llegar a sus días de stock objetivo.${colAb ? ' La colecta ya está en Mercado Libre: sumalos desde el panel de escritorio, que te deja la hoja de cambios.' : ''}</p>
+            <p class="chico">${motor ? 'Lleva lo justo para que cada producto llegue hasta que entra la colecta siguiente; el resto va en la siguiente. Es el mismo plan que el panel de escritorio.' : 'Solo entran los productos que no aguantan hasta la próxima colecta; cada uno con las unidades para llegar a sus días de stock objetivo.'}${colAb ? ' La colecta ya está en Mercado Libre: sumalos desde el panel de escritorio, que te deja la hoja de cambios.' : ''}</p>
             <details class="desplegable"><summary>Ver ${v.productos === 1 ? 'el producto' : 'los ' + v.productos + ' productos'}</summary>${filas}</details></section>`;
     }
     function tarjetaSiguiente() {
@@ -823,6 +916,8 @@
         const cop = t.closest('[data-copiar]');
         if (cop) return copiar(cop.dataset.copiar);
         if (t.closest('#btnAvisos') || t.closest('[data-avisos]')) return abrirAvisos();
+        const rel = t.closest('[data-reloj]');
+        if (rel) { rangoReloj = rel.dataset.reloj; return render(); }
         const seg = t.closest('[data-seg]');
         if (seg) return irA('productos', seg.dataset.seg);
         const ir = t.closest('[data-ir]');
@@ -877,6 +972,8 @@
             } else if (r.data.ok) {
                 estado.items = (r.data.items || []).map(adaptar);
                 estado.colectas = r.data.colectas || [];
+                await cargarMotor();
+                if (motor) { try { motor.cargar(r.data); } catch (e) { console.warn('Plan de escritorio:', e); motor = null; } }
                 calcularRegla();
                 estado.cargadoEn = Date.now();
                 estado.error = null;

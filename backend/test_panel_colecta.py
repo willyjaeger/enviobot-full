@@ -1594,6 +1594,21 @@ class TestBotonUnicoSubirAML(unittest.TestCase):
         self.assertIn("getElementById('colectaPlanillaListo')", cuerpo)
 
 
+class TestMovilUsaElPlanDeEscritorio(unittest.TestCase):
+    """El teléfono carga app.js para usar el mismo plan de colectas (2026-11-30): la versión que pide tiene que ser la que se publica."""
+
+    def test_la_version_del_motor_es_la_de_app_js(self):
+        movil = _leer(os.path.join('js', 'movil.js'))
+        index = _leer('index.html')
+        v = re.search(r"MOTOR_V = '([0-9_]+)'", movil).group(1)
+        self.assertIn('js/app.js?v=' + v, index)
+
+    def test_movil_pide_el_plan(self):
+        movil = _leer(os.path.join('js', 'movil.js'))
+        for f in ('colectaAutomaticaVirtual', 'colectaSiguienteVirtual', 'accionHoyPorProducto', 'faltaHoy', 'perdidaPorQuiebres'):
+            self.assertIn(f, movil)
+
+
 class TestAsistenteEnElPanel(unittest.TestCase):
     """El asistente propone; el usuario aplica. Nada que diga la IA se interpreta como HTML ni se guarda solo."""
 

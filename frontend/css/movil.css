@@ -207,3 +207,5 @@ button.lin.tocable:active { transform: scale(.98); }
 .leyenda.una .ley b { font-size: 18px; margin-right: 4px; }
 
 .nota-ml { margin-top: 10px; }
+.monto-perdido { font-size: 30px; font-weight: 800; margin: 2px 0 6px; }
+.monto-perdido.malo { color: var(--crit); }
