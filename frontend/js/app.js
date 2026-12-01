@@ -2944,11 +2944,34 @@ function ajustarHoyPorSiguiente(base, ctx) {
                                      retiro2: ctx.retiro, retiro2ISO: isoDesdeHoy(base.hoy, ctx.retiro) });
 }
 
+// Cambios a mano en las colectas borrador (pedido de Guillermo, 2026-11-30): se editan las unidades y se agregan o sacan productos en el
+// detalle de cada tarjeta, sin la ventana "Armar colecta". Valen mientras la página siga abierta y entran en el plan: si la de hoy lleva
+// más o menos, la siguiente se recalcula sobre eso.
+let ajustesBorrador = { hoy: { u: {}, extra: [] }, siguiente: { u: {}, extra: [] } };
+function hayAjustesBorrador(cual) {
+    const a = ajustesBorrador[cual];
+    return Object.keys(a.u).length > 0 || a.extra.length > 0;
+}
+function aplicarAjustesBorrador(cual, v) {
+    if (!v) return v;
+    const a = ajustesBorrador[cual];
+    if (!Object.keys(a.u).length && !a.extra.length) return v;
+    const filas = v.filas.map(f => a.u[f.it.id] !== undefined ? Object.assign({}, f, { unidades: a.u[f.it.id], calculado: f.unidades, aMano: true }) : f);
+    a.extra.forEach(id => {
+        if (filas.some(f => f.it.id === id)) return;
+        const it = (itemsData || []).find(x => x.id === id);
+        if (it) filas.push({ it: it, unidades: a.u[id] !== undefined ? a.u[id] : 1, quiebre: null, agregado: true, aMano: true, calculado: 0 });
+    });
+    const vivas = filas.filter(f => f.unidades > 0);
+    return Object.assign({}, v, { filas: vivas, productos: vivas.length, unidades: vivas.reduce((x, f) => x + f.unidades, 0) });
+}
+
 function colectaAutomaticaVirtual(retiro2ISO) {
     const base = colectaHoyBase();
     let ctx = null;
     try { ctx = base.retiro === null ? null : contextoSiguiente(base, retiro2ISO); } catch (e) { ctx = null; }
-    return ctx ? ajustarHoyPorSiguiente(base, ctx) : base;
+    const v = ctx ? ajustarHoyPorSiguiente(base, ctx) : base;
+    return base.real ? v : aplicarAjustesBorrador('hoy', v);
 }
 
 // Primer día (desde hoy) en que entraría mercadería de una colecta nueva armada hoy: preparar + flete + acreditación (la mediana de los productos).
@@ -3024,6 +3047,64 @@ function cambiarRetiroColecta(cual, valor, silencioso) {
     if (!silencioso) showToast(nueva ? 'Retiro movido al ' + nombreDiaColecta(valor) + '. Los productos y las unidades de las dos colectas se reajustaron.' : 'Volvió a la fecha recomendada.', 'success', 6000);
 }
 
+// Unidades de una fila de borrador: número editable y botón para sacarla.
+function celdaUnidadesBorrador(cual, f) {
+    const id = Number(f.it.id);
+    return `<td class="pc-num pc-u-celda"><input type="number" min="0" step="1" class="pc-u-input" value="${Math.round(f.unidades)}" aria-label="Unidades a mandar" onchange="cambiarUnidadesBorrador('${cual}', ${id}, this.value)" onkeydown="if (event.key === 'Enter') this.blur()"> u.` +
+        `<button type="button" class="pc-u-quitar" title="Sacar de esta colecta" aria-label="Sacar de esta colecta" onclick="cambiarUnidadesBorrador('${cual}', ${id}, 0)">&times;</button>` +
+        (f.aMano && !f.agregado && f.calculado !== undefined && f.calculado !== f.unidades ? `<div class="pc-u-calc">calculado: ${Math.round(f.calculado)} u.</div>` : '') + '</td>';
+}
+
+function cambiarUnidadesBorrador(cual, id, valor) {
+    const n = Math.max(0, Math.round(Number(valor) || 0));
+    ajustesBorrador[cual].u[id] = n;
+    olvidarPlan();
+    renderizarPanelColecta();
+}
+
+function deshacerAjustesBorrador(cual) {
+    ajustesBorrador[cual] = { u: {}, extra: [] };
+    olvidarPlan();
+    renderizarPanelColecta();
+}
+
+// Agregar un artículo que el plan no puso: se busca por nombre o SKU entre los productos de la cuenta.
+function filaAgregarArticulo(cual, filas) {
+    const dentro = new Set(filas.map(f => f.it.id));
+    const opciones = (itemsData || []).filter(it => !it.pausado && !dentro.has(it.id))
+        .map(it => `<option value="${escapeHtml((it.title || '') + ' · ' + (it.sku || ''))}"></option>`).join('');
+    return `<div class="pc-agregar-art"><input type="text" id="pcAgregar-${cual}" list="pcLista-${cual}" placeholder="Agregar artículo: escribí el nombre o el SKU" onkeydown="if (event.key === 'Enter') agregarArticuloBorrador('${cual}')">` +
+        `<button type="button" class="btn btn-secondary btn-sm" onclick="agregarArticuloBorrador('${cual}')">Agregar</button><datalist id="pcLista-${cual}">${opciones}</datalist>` +
+        (hayAjustesBorrador(cual) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="deshacerAjustesBorrador('${cual}')" title="Vuelve a lo que calcula el plan">Deshacer cambios a mano</button>` : '') + '</div>';
+}
+
+function agregarArticuloBorrador(cual) {
+    const campo = document.getElementById('pcAgregar-' + cual);
+    const texto = String(campo && campo.value || '').trim().toLowerCase();
+    if (!texto) return;
+    const lista = (itemsData || []).filter(it => !it.pausado);
+    const it = lista.find(x => ((x.title || '') + ' · ' + (x.sku || '')).toLowerCase() === texto)
+        || lista.find(x => String(x.sku || '').toLowerCase() === texto)
+        || lista.find(x => String(x.title || '').toLowerCase().includes(texto) || String(x.sku || '').toLowerCase().includes(texto));
+    if (!it) { showToast('No encontré ese artículo. Escribí parte del nombre o el SKU y elegilo de la lista.', 'error', 6000); return; }
+    const a = ajustesBorrador[cual];
+    if (!a.extra.includes(it.id)) a.extra.push(it.id);
+    if (!(a.u[it.id] > 0)) a.u[it.id] = Math.max(1, Math.round(Number(it.sugerido_al_ingreso) || 0) || Math.ceil((Number(it.vpd) || 0) * (Number(it.target_stock_days) || 15)) || 1);
+    olvidarPlan();
+    renderizarPanelColecta();
+    showToast('Se agregó ' + (it.title || it.sku) + ' con ' + a.u[it.id] + ' u. Cambialas si querés.', 'success', 5000);
+}
+
+// Subir a Mercado Libre desde la tarjeta: abre la pantalla de ML y baja la planilla con lo que muestra la tarjeta (con los cambios a mano).
+async function subirBorradorAML(cual) {
+    let v;
+    try { v = cual === 'siguiente' ? colectaSiguienteVirtual() : colectaAutomaticaVirtual(); } catch (e) { v = null; }
+    if (!v || !v.filas.length) { showToast('No hay productos para subir.', 'error'); return; }
+    const pestana = window.open(URL_ML_SUBIR_PLANILLA, '_blank', 'noopener');
+    const r = await descargarPlanillaML(v.filas.map(f => ({ it: f.it, unidades: f.unidades })), cual === 'siguiente' ? 'siguiente' : '');
+    if (r.ok) showToast(`Se bajó ${r.nombre} (${r.productos} productos, ${r.unidades} u.). ${pestana ? 'Se abrió Mercado Libre en otra pestaña' : 'Abrí Mercado Libre'}: tocá "Adjuntá la planilla" y elegí ese archivo de tus Descargas.`, 'success', 15000);
+}
+
 // Tarjeta resumida de una colecta automática: título, tres datos (retiro previsto, productos, unidades), botones y el detalle plegado.
 // Toda la explicación va en un cartelito que se abre al pasar el mouse (o al tocar el signo ?).
 function tarjetaResumenColecta(o) {
@@ -3036,7 +3117,7 @@ function tarjetaResumenColecta(o) {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${o.botones}</div>
         <details class="pc-detalle" data-sec="${escapeHtml(o.seccion)}" ${seccionesAbiertasSesion[o.seccion] ? 'open' : ''} ontoggle="recordarSeccion(this)"><summary class="pc-detalle-boton">Ver el detalle</summary>
-            <table class="pc-table"><thead><tr><th>Producto</th><th class="pc-num">Unidades</th><th>Por qué</th></tr></thead><tbody>${o.filas}</tbody></table></details>
+            <table class="pc-table"><thead><tr><th>Producto</th><th class="pc-num">Unidades</th><th>Por qué</th></tr></thead><tbody>${o.filas}</tbody></table>${o.pie || ''}</details>
     </div>`;
 }
 
@@ -3050,7 +3131,8 @@ function tarjetaColectaHoy() {
         const sinStock = f.quiebre !== null && f.quiebre !== undefined ? 'Sin stock el ' + escapeHtml(fechaDeProyeccion(f.quiebre, v.hoy)) + '. ' : '';
         const tiempo = f.junto ? 'Tiene tiempo, pero no llega a esperar la colecta siguiente. ' : '';
         const cubre = f.cubreHasta !== undefined ? 'Cubre hasta el ' + escapeHtml(fechaDeProyeccion(f.cubreHasta, v.hoy)) + ' (cuando entra la siguiente)' : 'Cubre ' + escapeHtml(f.it.target_stock_days) + ' días de objetivo';
-        return `<tr><td>${nombreItemPanel(f.it)}</td><td class="pc-num"><b>${nf(f.unidades)} u.</b></td><td>${sinStock}${tiempo}${cubre}</td></tr>`;
+        const celda = colectaAbiertaVigente() ? `<td class="pc-num"><b>${nf(f.unidades)} u.</b></td>` : celdaUnidadesBorrador('hoy', f);
+        return `<tr><td>${nombreItemPanel(f.it)}</td>${celda}<td>${f.agregado ? 'Agregado a mano.' : sinStock + tiempo + cubre}</td></tr>`;
     }).join('');
     // Retiro recomendado: la colecta es una sola, así que la fecha la manda el PRIMER producto que se queda sin stock. Tiene que
     // entrar a Full a más tardar ese día; retirarla antes de lo necesario inmoviliza stock de más. Si ya no llega a tiempo, lo más rápido posible.
@@ -3088,7 +3170,7 @@ function tarjetaColectaHoy() {
             texto = `No hay colecta abierta. El primer retiro posible es el ${fechaDeProyeccion(masRapido, v.hoy)} y queda en venta el ${fechaDeProyeccion(masRapido + viaje, v.hoy)}.`;
         }
         recomendacion = texto;
-        botonColectaAutomatica = '<button type="button" class="btn btn-sm" onclick="abrirModalColecta()">Armar esta colecta</button>';
+        botonColectaAutomatica = '<button type="button" class="btn btn-sm" onclick="subirBorradorAML(\'hoy\')" title="Abre Mercado Libre y baja la planilla con estos productos y unidades">Subir a Mercado Libre</button>';
     }
     const retiroTxt = colAb ? formatearFechaCorta(colAb.fecha_retiro) : (v.retiro !== null && v.retiro !== undefined ? fechaDeProyeccion(v.retiro, v.hoy) : '-');
     const fh = d => fechaDeProyeccion(d, v.hoy);
@@ -3102,7 +3184,7 @@ function tarjetaColectaHoy() {
     return tarjetaResumenColecta({
         id: 'colectaAutomaticaTarjeta', seccion: 'Productos de la colecta automática', filas: filas, ayuda: ayuda,
         titulo: colAb ? 'Agregar a la colecta ' + numeroColecta(colAb) + ' del ' + formatearFechaCorta(colAb.fecha_retiro) : 'Colecta automática (borrador)',
-        retiro: retiroTxt, retiroHtml: colAb ? '' : campoRetiro('hoy', v.retiroISO, v.minimoISO, retiroTxt), aviso: avisoHoy, productos: String(v.productos), unidades: nf(v.unidades),
+        retiro: retiroTxt, retiroHtml: colAb ? '' : campoRetiro('hoy', v.retiroISO, v.minimoISO, retiroTxt), aviso: avisoHoy, pie: colAb ? '' : filaAgregarArticulo('hoy', v.filas), productos: String(v.productos), unidades: nf(v.unidades),
         botones: `${botonColectaAutomatica}${colAb ? '' : `<button type="button" class="btn btn-secondary btn-sm" onclick="planillaDeTarjeta('hoy')" title="Baja el Excel para subir a Mercado Libre; no guarda nada">Descargar planilla Excel</button>`}`
     });
 }
@@ -3169,6 +3251,10 @@ function contextoSiguiente(base, retiroISO) {
 }
 
 function colectaSiguienteVirtual(retiroISO) {
+    return colectaSiguienteConAjustes(retiroISO);
+}
+
+function colectaSiguienteCalculada(retiroISO) {
     const base = colectaHoyBase();
     const ctx = contextoSiguiente(base, retiroISO);
     if (!ctx) return null;
@@ -3207,6 +3293,10 @@ function colectaSiguienteVirtual(retiroISO) {
              entra: retiro + primero.viaje, ingreso: retiro + primero.viaje - dem, primero: primero, tarde: Math.max(0, retiro + primero.viaje - primero.quiebre),
              objetivo: objs[Math.floor(objs.length / 2)] || 15 };
 }
+// La siguiente con los cambios a mano del usuario (lo que ve la tarjeta y lo que baja la planilla).
+function colectaSiguienteConAjustes(retiroISO) {
+    return aplicarAjustesBorrador('siguiente', colectaSiguienteCalculada(retiroISO));
+}
 
 function tarjetaColectaSiguiente(sola) {
     let v;
@@ -3215,7 +3305,7 @@ function tarjetaColectaSiguiente(sola) {
     const nf = n => Math.round(n).toLocaleString('es-AR');
     const f = d => fechaDeProyeccion(d, v.hoy);
     const nom = v.primero.it.title || v.primero.it.sku;
-    const filas = v.filas.map(x => `<tr><td>${nombreItemPanel(x.it)}</td><td class="pc-num"><b>${nf(x.unidades)} u.</b></td><td>${x.quiebre === null ? '' : (x.quiebre < v.entra ? 'Se queda sin stock el ' + escapeHtml(f(x.quiebre)) + ', antes de que entre esta colecta (' + escapeHtml(f(v.entra)) + '). ' : 'Si no se manda, se queda sin stock el ' + escapeHtml(f(x.quiebre)) + '. ')}Cubre ${escapeHtml(x.it.target_stock_days)} días de objetivo</td></tr>`).join('');
+    const filas = v.filas.map(x => `<tr><td>${nombreItemPanel(x.it)}</td>${celdaUnidadesBorrador('siguiente', x)}<td>${x.agregado ? 'Agregado a mano.' : ''}${x.agregado || x.quiebre === null ? '' : (x.quiebre < v.entra ? 'Se queda sin stock el ' + escapeHtml(f(x.quiebre)) + ', antes de que entre esta colecta (' + escapeHtml(f(v.entra)) + '). ' : 'Si no se manda, se queda sin stock el ' + escapeHtml(f(x.quiebre)) + '. ')}${x.agregado ? '' : 'Cubre ' + escapeHtml(x.it.target_stock_days) + ' días de objetivo'}</td></tr>`).join('');
     const aviso = v.movida
         ? `<div class="pc-banner-sub pc-cmp-aviso">Movida a mano: la fecha recomendada era el ${escapeHtml(f(v.recomendado))}. ${v.quebran.length ? escapeHtml(pluralizar(v.quebran.length, 'producto se queda', 'productos se quedan')) + ' sin stock antes de que entre: ' + escapeHtml(v.quebran.slice(0, 5).map(c => c.it.title).join(', ')) + (v.quebran.length > 5 ? ' y ' + (v.quebran.length - 5) + ' más' : '') + '.' : 'Con esa fecha ningún producto se queda sin stock.'} <button type="button" class="btn btn-secondary btn-sm" onclick="restablecerRetiroAutomatica()">Volver a la fecha recomendada</button></div>`
         : '';
@@ -3226,7 +3316,8 @@ function tarjetaColectaSiguiente(sola) {
         id: sola ? 'colectaAutomaticaTarjeta' : 'colectaSiguienteTarjeta', seccion: 'Productos de la colecta siguiente', filas: filas, ayuda: ayuda, aviso: aviso,
         titulo: (sola ? 'Colecta automática' : 'Colecta siguiente') + ' (borrador)',
         retiro: f(v.retiro), retiroHtml: campoRetiro('siguiente', v.retiroISO, v.minimoISO, f(v.retiro)), productos: String(v.productos), unidades: nf(v.unidades),
-        botones: `<button type="button" class="btn btn-sm" onclick="abrirModalColecta(null, { virtual: 'siguiente' })" title="Abre el armado con ESTA misma lista y esta fecha de retiro">Armar esta colecta</button><button type="button" class="btn btn-secondary btn-sm" onclick="planillaDeTarjeta('siguiente')" title="Baja el Excel para cuando armes esta colecta; no guarda nada">Descargar planilla Excel</button>`
+        pie: filaAgregarArticulo('siguiente', v.filas),
+        botones: `<button type="button" class="btn btn-sm" onclick="subirBorradorAML('siguiente')" title="Abre Mercado Libre y baja la planilla con estos productos y unidades">Subir a Mercado Libre</button><button type="button" class="btn btn-secondary btn-sm" onclick="planillaDeTarjeta('siguiente')" title="Baja el Excel para cuando armes esta colecta; no guarda nada">Descargar planilla Excel</button>`
     });
 }
 

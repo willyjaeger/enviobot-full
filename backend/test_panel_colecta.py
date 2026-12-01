@@ -464,10 +464,12 @@ process.stdout.write(JSON.stringify({ evit: Math.round(f.evitable), inev: Math.r
         self.assertIn('<div class="pc-resumen-valor">130</div>', tarj)      # lleva lo justo hasta que entre la siguiente
         self.assertIn('Ver el detalle', tarj)
         self.assertIn('class="pc-info pc-ayuda pc-ayuda-larga"', tarj)    # la explicación va en un cartelito
-        self.assertIn('Armar esta colecta', html)
+        self.assertIn('Subir a Mercado Libre', html)
+        self.assertIn('pc-u-input', html)               # las unidades se editan en la tarjeta
+        self.assertIn('Agregar artículo', html)
         self.assertIn('Cubre hasta el', html)
         tarjeta = html[html.index('id="colectaAutomaticaTarjeta"'):html.index('id="colectaSiguienteTarjeta"')]
-        self.assertNotIn('Almendras', tarjeta)  # lo que tiene tiempo no entra en la colecta de hoy
+        self.assertNotIn('Almendras', tarjeta.split('<tbody>')[1].split('</tbody>')[0])  # lo que tiene tiempo no entra en la colecta de hoy
         self.assertIn('Todavía no existe en Mercado Libre', html)
         self.assertNotIn('Colecta automática (borrador)', self._correr([bien])['html'])  # sin nada que mandar no hay borrador
 
@@ -492,9 +494,10 @@ process.stdout.write(JSON.stringify({ evit: Math.round(f.evitable), inev: Math.r
         self.assertIn('Retiro recomendado:', sig)
         self.assertIn('La fecha la manda Almendras', sig)
         hoy = html[html.index('id="colectaAutomaticaTarjeta"'):html.index('id="colectaSiguienteTarjeta"')]
+        hoy = hoy.split('<tbody>')[1].split('</tbody>')[0]   # las filas (el buscador para agregar lista todos los artículos)
         self.assertNotIn('Almendras', hoy)        # lo que tiene tiempo no va en la de hoy
         self.assertIn('Dátil', hoy)
-        self.assertNotIn('Bien', sig)             # lo que alcanza de sobra no entra
+        self.assertNotIn('Bien', sig.split('<tbody>')[1].split('</tbody>')[0])             # lo que alcanza de sobra no entra
 
     def test_sin_nada_para_hoy_la_siguiente_es_la_colecta_automatica(self):
         tiempo = _item(id=7, title='Almendras', sku='A', vpd=10, current_stock=200, lead_time_days=3, transit_delay_days=2, buffer_days=2, target_stock_days=10)
@@ -1381,7 +1384,7 @@ class TestBotonesVisibles(unittest.TestCase):
         self.assertNotIn('irACrearColectaDesdeHistorial()"', html)
         for texto in ('Armar Colecta\n', 'Planificar Envío Preventivo', 'btn-pedir-colecta'):
             self.assertNotIn(texto, js)
-        self.assertEqual(js.count('Armar esta colecta</button>'), 2)   # la de hoy y la siguiente
+        self.assertEqual(js.count('Subir a Mercado Libre</button>'), 2)   # la de hoy y la siguiente (pedido 2026-11-30: sin la ventana Armar colecta)
 
     def test_el_contador_del_historial_sigue_existiendo_una_sola_vez(self):
         html = _leer('index.html')
