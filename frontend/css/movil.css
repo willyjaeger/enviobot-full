@@ -209,3 +209,6 @@ button.lin.tocable:active { transform: scale(.98); }
 .nota-ml { margin-top: 10px; }
 .monto-perdido { font-size: 30px; font-weight: 800; margin: 2px 0 6px; }
 .monto-perdido.malo { color: var(--crit); }
+.meses-perdido { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 4px; }
+.mes-perdido { padding: 8px 10px; border-radius: 10px; background: var(--surf2); }
+.mes-perdido b { font-size: 17px; display: block; margin: 2px 0; }

@@ -21,6 +21,8 @@ VENTANA = 7              # para el ritmo de referencia: cada semana móvil
 MIN_VALIDOS_VENTANA = 4
 UMBRAL_BAJA = 0.70       # la última semana vende menos que esto del ritmo anterior: tendencia a la baja
 UMBRAL_SUBA = 1.40
+MARGEN_DESDE = 0.55      # venta de la última semana / la de antes: por debajo, sin margen
+MARGEN_COMPLETO = 0.85   # desde acá, margen completo; en el medio, proporcional
 K_SERVICIO = 0.5         # desvíos de margen para planificar (0,5 = cubre ~80 % de las veces; 1 = ~96 %)
 
 
@@ -118,9 +120,13 @@ def estimar(serie, hoy, sin_stock=(), dias=60, k=K_SERVICIO):
         tendencia = "sin_datos"
 
     # Si la venta viene bajando no se suma margen: planificar por encima del promedio cuando se vende cada vez menos
-    # manda de más (stock inmovilizado). Con tendencia a la baja se planifica con el promedio.
-    if tendencia == "baja":
-        protegido = base
+    # manda de más (stock inmovilizado). El margen se va sacando de a poco y no de golpe (2026-12-01): con el corte
+    # en 0,70 una sola venta pasaba un producto de "baja" a "estable" y el ritmo saltaba de 0,39 a 0,95 por día de un
+    # día para el otro (Mix Power), y el panel pedía sumar a una colecta ya armada. Ahora: sin margen con la última
+    # semana en 55 % o menos de lo de antes, margen completo desde 85 %, y en el medio, proporcional.
+    if tendencia != "sin_datos":
+        parte = min(1.0, max(0.0, (ratio - MARGEN_DESDE) / (MARGEN_COMPLETO - MARGEN_DESDE)))
+        protegido = base + parte * (protegido - base)
 
     n = len(validos)
     confianza = "alta" if n >= 28 else "media" if n >= 14 else "baja"

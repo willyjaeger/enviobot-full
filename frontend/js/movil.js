@@ -110,7 +110,7 @@
     // ── El mismo plan que el panel de escritorio (2026-11-30) ──────────────────
     // El teléfono carga app.js tal cual, sin pantalla (como lo cargan los tests), y le pide el plan de dos colectas: qué sumar hoy, la colecta
     // de hoy y la siguiente, y la facturación perdida. Así las dos versiones dicen siempre lo mismo. Si no carga, queda el cálculo de antes.
-    const MOTOR_V = '20261123_25';
+    const MOTOR_V = '20261123_26';
     let motor = null, motorPromesa = null;
     function cargarMotor() {
         if (motorPromesa) return motorPromesa;
@@ -567,15 +567,12 @@
     }
 
     // Facturación perdida por quiebres: la misma cuenta que el escritorio, con últimos 30 días, mes anterior o mes en curso.
-    let rangoReloj = '30d';
     function tarjetaPerdidas() {
         if (!motor || !motor.perdidaPorQuiebres || !motor.rangoReloj) return '';
-        let r;
-        try { r = motor.perdidaPorQuiebres(motor.rangoReloj(rangoReloj)); } catch (e) { return ''; }
+        let r, ant, act;
+        try { r = motor.perdidaPorQuiebres(motor.rangoReloj('30d')); ant = motor.perdidaPorQuiebres(motor.rangoReloj('mesAnt')); act = motor.perdidaPorQuiebres(motor.rangoReloj('mesAct')); } catch (e) { return ''; }
         const peso = n => '$ ' + NF.format(Math.round(n));
         const n = r.filas.length;
-        const opciones = [['30d', '30 días'], ['mesAnt', 'Mes anterior'], ['mesAct', 'Este mes']];
-        const selector = `<div class="filtros">${opciones.map(o => `<button class="chip${o[0] === rangoReloj ? ' activo' : ''}" data-reloj="${o[0]}">${o[1]}</button>`).join('')}</div>`;
         let monto, sub;
         if (!n) { monto = 'Sin quiebres'; sub = 'Ningún producto se quedó sin stock en los días registrados.'; }
         else if (!r.hayPrecios) { monto = NF.format(r.unidades) + ' u. sin vender'; sub = 'Todavía no están los precios de tus publicaciones.'; }
@@ -583,10 +580,22 @@
             monto = peso(r.plata);
             sub = `${pluralizar(n, 'producto se quedó', 'productos se quedaron')} sin stock (unas ${NF.format(r.unidades)} u. sin vender)` + (r.vendido > 0 ? `: el ${(r.pct * 100).toFixed(1).replace('.', ',')} % de lo que se podía vender.` : '.');
         }
+        // Mes anterior y este mes en la misma tarjeta, con lo perdido por día para comparar meses de distinto largo.
+        const total = x => r.hayPrecios ? x.plata : x.unidades;
+        const fmt = x => r.hayPrecios ? peso(x) : NF.format(Math.round(x)) + ' u.';
+        const porDia = x => total(x) / Math.max(1, x.rango.dias);
+        const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+        let cmp = '';
+        if (porDia(ant) > 0) {
+            const c = (porDia(act) - porDia(ant)) / porDia(ant);
+            cmp = `<div class="chico" style="margin-top:4px;color:${c > 0.15 ? 'var(--crit)' : (c < -0.15 ? 'var(--ok)' : 'inherit')}"><b>${c > 0 ? '+' : ''}${Math.round(c * 100)} % por día</b> contra el mes anterior</div>`;
+        }
+        const caja = (x, rot, extra) => `<div class="mes-perdido"><div class="chico">${esc(rot)}</div><b>${esc(x.filas.length ? fmt(total(x)) : 'Sin quiebres')}</b><div class="chico">${esc(fmt(porDia(x)))} por día</div>${extra || ''}</div>`;
+        const meses = `<div class="meses-perdido">${caja(ant, 'Mes anterior · ' + MESES[ant.rango.desde.getMonth()])}${caja(act, 'Este mes · ' + MESES[act.rango.desde.getMonth()], cmp)}</div>`;
         const lista = n ? `<details class="desplegable"><summary>Ver ${n === 1 ? 'el producto' : 'los ' + n + ' productos'}</summary>${r.filas.map(f => `<div class="lin"><span class="n">${esc(f.it.title || f.it.sku)}<small>${f.dias} ${f.dias === 1 ? 'día' : 'días'} sin stock</small></span><span class="v">${f.plata !== null ? peso(f.plata) : 'sin precio'}</span></div>`).join('')}</details>` : '';
-        return `<section class="card"><h2>Facturación perdida por quiebres</h2>${selector}
-            <div class="chico" style="margin:6px 0 2px">${esc(r.rango.titulo.charAt(0).toUpperCase() + r.rango.titulo.slice(1))}</div>
-            <div class="monto-perdido${n && r.hayPrecios ? ' malo' : ''}">${esc(monto)}</div><p class="chico">${esc(sub)}</p>${lista}</section>`;
+        return `<section class="card"><h2>Facturación perdida por quiebres</h2>
+            <div class="chico" style="margin:2px 0">Últimos 30 días</div>
+            <div class="monto-perdido${n && r.hayPrecios ? ' malo' : ''}">${esc(monto)}</div><p class="chico">${esc(sub)}</p>${meses}${lista}</section>`;
     }
 
     function vistaResumen() {
@@ -916,8 +925,6 @@
         const cop = t.closest('[data-copiar]');
         if (cop) return copiar(cop.dataset.copiar);
         if (t.closest('#btnAvisos') || t.closest('[data-avisos]')) return abrirAvisos();
-        const rel = t.closest('[data-reloj]');
-        if (rel) { rangoReloj = rel.dataset.reloj; return render(); }
         const seg = t.closest('[data-seg]');
         if (seg) return irA('productos', seg.dataset.seg);
         const ir = t.closest('[data-ir]');

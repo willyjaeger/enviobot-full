@@ -430,8 +430,10 @@ process.stdout.write(JSON.stringify({ ant: ant.filas[0].dias, esperadoAnt: 3 + (
         self.assertEqual(d['ant'], d['esperadoAnt'])          # mes anterior: 10 al 12 y 27 a fin de mes
         self.assertEqual(d['act'], 1)                         # mes en curso: solo el día 1
         self.assertEqual(d['nDias'], d['finAnt'])             # una barra por día del mes anterior
-        self.assertIn('Mes anterior', d['html'])
-        self.assertIn('aria-pressed="true"', d['html'])
+        self.assertIn('Mes anterior', d['html'])            # una sola tarjeta: 30 días arriba y los dos meses abajo (2026-12-01)
+        self.assertIn('Este mes', d['html'])
+        self.assertIn('pc-reloj-meses', d['html'])
+        self.assertNotIn('pc-reloj-rango', d['html'])        # sin el selector de período
 
     def test_mercado_libre_se_abre_en_la_ventana_de_la_cuenta(self):
         # Pedido de Guillermo (2026-11-30): si el programa EnvioBot está en la PC, ML se abre en la ventana de la cuenta; si no, en una pestaña.

@@ -3037,7 +3037,39 @@ function aplicarAjustesBorrador(cual, v) {
     return Object.assign({}, v, { filas: vivas, productos: vivas.length, unidades: vivas.reduce((x, f) => x + f.unidades, 0) });
 }
 
+// Lo prometido se sostiene (pedido de Guillermo, 2026-12-01): si ayer el plan dijo "con 7 lentejas alcanza", hoy no puede pedir 4 más
+// salvo que de verdad se venda más. Por eso, con la colecta ya armada, lo que falta se mide con lo que el producto vende en promedio
+// (vpd_base) y no con el ritmo con margen: el margen ya se puso al armarla, y el margen puede saltar de un día para otro por una sola
+// venta (caso real: Mix Power y Lentejas, 2026-12-01). La fecha de la colecta siguiente sigue saliendo del plan de siempre.
+let enRitmoPromedio = false;
+function conRitmoPromedio(fn) {
+    if (enRitmoPromedio) return fn();
+    const orig = itemsData;
+    const porId = {};
+    (orig || []).forEach(it => { porId[it.id] = it; });
+    enRitmoPromedio = true;
+    itemsData = (orig || []).map(it => Number(it.vpd_base) > 0 && Number(it.vpd_base) < Number(it.vpd) ? Object.assign({}, it, { vpd: Number(it.vpd_base) }) : it);
+    let v;
+    try { v = fn(); } finally { itemsData = orig; enRitmoPromedio = false; }
+    // Las filas vuelven con los productos de siempre (no las copias).
+    if (v && v.filas) v.filas.forEach(f => { if (f.it && porId[f.it.id]) f.it = porId[f.it.id]; });
+    if (v && v.quebran) v.quebran.forEach(f => { if (f.it && porId[f.it.id]) f.it = porId[f.it.id]; });
+    return v;
+}
+
 function colectaAutomaticaVirtual(retiro2ISO) {
+    const colAbierta = colectaAbiertaVigente();
+    if (!enRitmoPromedio && colAbierta && colAbierta.fecha_retiro) {
+        let fecha = retiro2ISO;
+        if (!fecha) {
+            try {
+                const b = colectaHoyBase();
+                const c = b.retiro === null ? null : contextoSiguiente(b);
+                if (c) fecha = isoDesdeHoy(c.hoy, c.retiro);
+            } catch (e) { fecha = retiro2ISO; }
+        }
+        return conRitmoPromedio(() => colectaAutomaticaVirtual(fecha));
+    }
     const base = colectaHoyBase();
     let ctx = null;
     try { ctx = base.retiro === null ? null : contextoSiguiente(base, retiro2ISO); } catch (e) { ctx = null; }
@@ -3769,11 +3801,13 @@ function htmlEvolucionQuiebres(rango) {
         const alto = e.max > 0 && v > 0 ? Math.max(4, Math.round(v / e.max * 100)) : 0;
         const [a, m, dd] = d.iso.split('-').map(Number);
         const dow = new Date(a, m - 1, dd).getDay();
-        const clases = ['pc-evol-col', i >= L - 7 ? 'pc-evol-ultima' : '', d.iso === hoyISO ? 'pc-evol-hoy' : '', (dow === 0 || dow === 6) ? 'pc-evol-finde' : '', v > 0 ? '' : 'pc-evol-cero'].filter(Boolean).join(' ');
+        const cambioMes = i > 0 && dd === 1;
+        const clases = ['pc-evol-col', i >= L - 7 ? 'pc-evol-ultima' : '', d.iso === hoyISO ? 'pc-evol-hoy' : '', (dow === 0 || dow === 6) ? 'pc-evol-finde' : '', v > 0 ? '' : 'pc-evol-cero', cambioMes ? 'pc-evol-mes' : ''].filter(Boolean).join(' ');
+        const intensidad = e.max > 0 ? (0.25 + 0.75 * v / e.max).toFixed(2) : '0';
         const tip = nombreDiaColecta(d.iso) + ': ' + (d.productos ? pluralizar(d.productos, 'producto sin stock', 'productos sin stock') + (e.hayPrecios ? ', ' + peso(d.plata) + ' sin facturar' : '') + '. Clic derecho para ver el detalle.' : 'ningún producto sin stock.');
         const valor = v > 0 ? `<span class="pc-evol-valor">${escapeHtml(e.hayPrecios ? (v >= 1000000 ? (v / 1000000).toFixed(1).replace('.', ',') + 'M' : Math.round(v / 1000) + 'k') : String(v))}</span>` : '';
-        return `<div class="${clases}" title="${escapeHtml(tip)}" oncontextmenu="return abrirDiaQuiebres(event, ${i})">
-            <div class="pc-evol-area">${valor}<div class="pc-evol-barra" style="height:${alto}%"></div></div>
+        return `<div class="${clases}"${cambioMes ? ` data-mes="${MESES_CORTOS[m - 1]}"` : ''} title="${escapeHtml(tip)}" oncontextmenu="return abrirDiaQuiebres(event, ${i})">
+            <div class="pc-evol-area">${valor}<div class="pc-evol-barra" style="height:${alto}%;--n:${intensidad}"></div></div>
             <div class="pc-evol-fecha"><b>${dd}</b><span>${MESES_CORTOS[m - 1]}</span></div></div>`;
     }).join('');
     const fmt = n => e.hayPrecios ? peso(n) : n + (n === 1 ? ' producto-día' : ' productos-día');
@@ -3793,7 +3827,7 @@ function htmlEvolucionQuiebres(rango) {
         <div class="pc-evol-cab"><span class="pc-evol-tit">${e.hayPrecios ? 'Facturación perdida por día' : 'Productos sin stock por día'}</span><span class="pc-evol-chip ${v[0]}">${escapeHtml(v[1])}</span><span class="pc-evol-texto">${escapeHtml(v[2])}</span></div>
         <div class="pc-evol-graf"><div class="pc-evol-escala"><span>${escapeHtml(e.max > 0 ? (e.hayPrecios ? pesosCortos(e.max) : String(e.max)) : '')}</span><span>0</span></div>
             <div class="pc-evol-scroll"><div class="pc-evol-cols">${cols}</div></div></div>
-        <div class="pc-evol-pie">Las barras más fuertes son los últimos 7 días; los fines de semana van sombreados. Clic derecho sobre un día para ver qué productos estaban sin stock.</div>
+        <div class="pc-evol-pie">Cuanto más intensa la barra, más facturación se perdió ese día. Los últimos 7 días van resaltados, los fines de semana sombreados y la línea punteada marca el cambio de mes. Clic derecho sobre un día para ver qué productos estaban sin stock.</div>
     </div>`;
 }
 
@@ -3836,6 +3870,30 @@ function alternarDetalleReloj(boton) {
     if (boton) boton.textContent = relojDetalleAbierto ? 'Ocultar el detalle' : 'Ver el detalle';
 }
 
+// Mes anterior y este mes, en la misma tarjeta (pedido de Guillermo, 2026-12-01). Para comparar meses de distinto largo se muestra también
+// lo perdido por día.
+function htmlMesesReloj() {
+    let ant, act;
+    try { ant = perdidaPorQuiebres(rangoReloj('mesAnt')); act = perdidaPorQuiebres(rangoReloj('mesAct')); } catch (e) { return ''; }
+    const peso = n => '$ ' + Math.round(n).toLocaleString('es-AR');
+    const conPlata = ant.hayPrecios;
+    const total = x => conPlata ? x.plata : x.unidades;
+    const fmt = x => conPlata ? peso(x) : Math.round(x).toLocaleString('es-AR') + ' u.';
+    const porDia = x => total(x) / Math.max(1, x.rango.dias);
+    const caja = (x, rotulo, extra) => `<div class="pc-reloj-mes">
+        <div class="pc-reloj-mes-rot">${escapeHtml(rotulo)}</div>
+        <div class="pc-reloj-mes-monto">${escapeHtml(x.filas.length ? fmt(total(x)) : 'Sin quiebres')}</div>
+        <div class="pc-reloj-mes-sub">${escapeHtml(pluralizar(x.filas.length, 'producto', 'productos'))} · ${escapeHtml(fmt(porDia(x)))} por día</div>${extra || ''}</div>`;
+    let cmp = '';
+    if (porDia(ant) > 0 || porDia(act) > 0) {
+        const cambio = porDia(ant) > 0 ? (porDia(act) - porDia(ant)) / porDia(ant) : null;
+        cmp = cambio === null ? '<div class="pc-reloj-mes-cmp pc-evol-empeora">El mes anterior no tuvo quiebres registrados.</div>'
+            : `<div class="pc-reloj-mes-cmp ${cambio > 0.15 ? 'pc-evol-empeora' : (cambio < -0.15 ? 'pc-evol-mejora' : 'pc-evol-estable')}">${cambio > 0 ? '+' : ''}${Math.round(cambio * 100)} % por día contra el mes anterior</div>`;
+    }
+    const mAnt = MESES_RELOJ[ant.rango.desde.getMonth()], mAct = MESES_RELOJ[act.rango.desde.getMonth()];
+    return `<div class="pc-reloj-meses">${caja(ant, 'Mes anterior · ' + mAnt)}${caja(act, 'Este mes · ' + mAct + ' hasta hoy', cmp)}</div>`;
+}
+
 function tarjetaRelojPerdidas() {
     let r;
     try { r = perdidaPorQuiebres(); } catch (e) { return ''; }
@@ -3872,17 +3930,14 @@ function tarjetaRelojPerdidas() {
         <table class="pc-table"><thead><tr><th>Producto</th><th>Cuándo se quedó sin stock</th><th class="pc-num">Total sin stock</th><th class="pc-num">Sin vender</th><th class="pc-num">Perdido</th></tr></thead><tbody>${filas}</tbody></table>
         <div class="pc-reloj-lista-pie">Estimación: días sin stock x lo que vendía por día cuando tenía stock x precio de venta. Cuenta solo los días que la app anotó.</div></div>` : '';
     const boton = n ? `<button type="button" class="btn btn-secondary btn-sm pc-reloj-excel" onclick="event.stopPropagation(); exportarPerdidasExcel()" title="Baja un Excel con los productos, los días sin stock y la facturación perdida">${iconoSvg('excel', 16)}Exportar a Excel</button>` : '';
-    const opciones = [['30d', 'Últimos 30 días'], ['mesAnt', 'Mes anterior'], ['mesAct', 'Mes en curso']];
-    const selector = `<div class="pc-reloj-rango" role="group" aria-label="Período">${opciones.map(o =>
-        `<button type="button" class="${o[0] === r.rango.clave ? 'activo' : ''}" aria-pressed="${o[0] === r.rango.clave}" onclick="event.stopPropagation(); cambiarRangoReloj('${o[0]}')">${o[1]}</button>`).join('')}</div>`;
-    const botones = `<div class="pc-reloj-botones">${selector}${n ? `<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); alternarDetalleReloj(this)">${relojDetalleAbierto ? 'Ocultar el detalle' : 'Ver el detalle'}</button>${boton}` : ''}</div>`;
+    const botones = `<div class="pc-reloj-botones">${n ? `<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); alternarDetalleReloj(this)">${relojDetalleAbierto ? 'Ocultar el detalle' : 'Ver el detalle'}</button>${boton}` : ''}</div>`;
     return `<div class="pc-reloj pc-banner${relojDetalleAbierto ? ' detalle-abierto' : ''}" id="relojPerdidas" aria-label="Facturación perdida por quiebres, ${escapeHtml(r.rango.titulo)}">
         <span class="pc-reloj-esfera-caja">${esfera}</span>
         <div class="pc-banner-text">
             <div class="pc-banner-titulo">Facturación perdida por quiebres, ${escapeHtml(r.rango.titulo)}</div>
             <div class="pc-reloj-monto${n && r.hayPrecios ? ' pc-reloj-mala' : ''}">${escapeHtml(monto)}</div>
             <div class="pc-banner-sub">${escapeHtml(sub)}</div>
-        </div>${botones}${htmlEvolucionQuiebres(r.rango)}${lista}
+        </div>${botones}${htmlMesesReloj()}${htmlEvolucionQuiebres(r.rango)}${lista}
     </div>`;
 }
 
