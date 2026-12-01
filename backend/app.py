@@ -1564,8 +1564,11 @@ def get_full_items():
                 sin_stock_por_item[(f["item_id"], str(f.get("variation_id") or ""))] = (
                     int(f["sin7"] or 0), int(f["sin15"] or 0), int(f["sin30"] or 0))
             # Los días concretos sin stock (para decir en qué períodos pasó) y desde cuándo hay registro.
+            # Desde el 1° del mes anterior: el reloj del Resumen deja elegir últimos 30 días, mes anterior o mes en curso.
+            primero_mes_anterior = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+            desde_periodos = min(today - timedelta(days=29), primero_mes_anterior)
             cur.execute("""SELECT item_id, variation_id, day FROM stock_daily
-                           WHERE user_id = %s AND stock_max = 0 AND day > %s ORDER BY day""", (account_id, today - timedelta(days=30)))
+                           WHERE user_id = %s AND stock_max = 0 AND day >= %s ORDER BY day""", (account_id, desde_periodos))
             for f in cur.fetchall():
                 dias_cero_por_item.setdefault((f["item_id"], str(f.get("variation_id") or "")), set()).add(f["day"])
             cur.execute("SELECT MIN(day) AS d FROM stock_daily WHERE user_id = %s", (account_id,))
@@ -1679,7 +1682,9 @@ def get_full_items():
             dias_cero = set()
             for ch in c_item.get("channels", []):
                 dias_cero |= dias_cero_por_item.get((ch["item_id"], str(c_item.get("variation_id") or "")), set())
-            c_item["periodos_sin_stock_30d"] = _periodos.agrupar(dias_cero, today) if dias_cero else []
+            limite_30 = today - timedelta(days=29)
+            c_item["periodos_sin_stock_30d"] = _periodos.agrupar([d for d in dias_cero if d >= limite_30], today) if dias_cero else []
+            c_item["periodos_sin_stock_hist"] = _periodos.agrupar(dias_cero, today) if dias_cero else []
             c_item["stock_registrado_desde"] = registro_desde
 
             if vpd > 0:

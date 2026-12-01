@@ -399,6 +399,40 @@ process.stdout.write(JSON.stringify({ n: r.filas.length, plata: r.plata, sinPrec
         self.assertIn('Sin quiebres', d['sinQuiebres'])
         self.assertNotIn('pc-reloj-lista', d['sinQuiebres'])
 
+    def test_reloj_por_mes_anterior_y_mes_en_curso(self):
+        # Pedido de Guillermo (2026-11-30): elegir últimos 30 días, mes anterior o mes en curso. Un período que cruza el cambio de mes
+        # se reparte: cada mes cuenta solo sus días.
+        harness = r"""
+const vm = require('vm');
+const ctx = { document: { getElementById: () => null }, setInterval: () => 1, Date, Math, String, console };
+vm.createContext(ctx);
+vm.runInContext(require('fs').readFileSync(process.argv[1], 'utf8'), ctx);
+const h = new Date();
+const k = (y, m, d) => ctx.claveDiaLocal(new Date(y, m, d));
+const Y = h.getFullYear(), M = h.getMonth();
+// Sin stock desde el día 27 del mes anterior hasta el 1 de este mes (5 o 6 días según el mes), y del 10 al 12 del mes anterior.
+const hist = [{ desde: k(Y, M - 1, 10), hasta: k(Y, M - 1, 12), dias: 3, en_curso: false },
+              { desde: k(Y, M - 1, 27), hasta: k(Y, M, 1), dias: 0, en_curso: false }];
+ctx.itemsData = [{ id: 1, title: 'A', sku: 'A', vpd: 2, vpd_base: 2, precio: 100, ventas_30d: 60, dias_sin_stock_30d: 0, periodos_sin_stock: [], periodos_hist: hist }];
+const finAnt = new Date(Y, M, 0).getDate();
+const ant = ctx.perdidaPorQuiebres(ctx.rangoReloj('mesAnt'));
+const act = ctx.perdidaPorQuiebres(ctx.rangoReloj('mesAct'));
+const serieAnt = ctx.serieQuiebresDiarios(ctx.rangoReloj('mesAnt'));
+ctx.relojRango = 'mesAnt';
+vm.runInContext("relojRango = 'mesAnt'", ctx);
+const html = ctx.tarjetaRelojPerdidas();
+process.stdout.write(JSON.stringify({ ant: ant.filas[0].dias, esperadoAnt: 3 + (finAnt - 27 + 1), act: act.filas[0].dias,
+  nDias: serieAnt.dias.length, finAnt: finAnt, html: html }));
+"""
+        r = subprocess.run([NODE, '-e', harness, self.src_path], capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        self.assertEqual(d['ant'], d['esperadoAnt'])          # mes anterior: 10 al 12 y 27 a fin de mes
+        self.assertEqual(d['act'], 1)                         # mes en curso: solo el día 1
+        self.assertEqual(d['nDias'], d['finAnt'])             # una barra por día del mes anterior
+        self.assertIn('Mes anterior', d['html'])
+        self.assertIn('aria-pressed="true"', d['html'])
+
     def test_evolucion_de_quiebres_dice_si_mejoramos_o_empeoramos(self):
         harness = r"""
 const vm = require('vm');
