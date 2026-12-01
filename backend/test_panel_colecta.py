@@ -751,6 +751,17 @@ process.stdout.write(tip.innerHTML);
         self.assertNotIn('u. a la colecta del', html)                  # la colecta armada alcanza hasta la siguiente: no pide sumar nada
         self.assertNotIn('Ya en tu colecta, pero conviene ajustar', html)
 
+    def test_la_colecta_armada_entra_en_su_fecha_de_ingreso_no_en_retiro_mas_flete(self):
+        # Caso real (2026-11-30): flete de 1 día pero la colecta del 04/12 ingresa el 07/12. El plan la hacía entrar el 05/12 y pedía sumarle
+        # lo de esos 2 días (7 u. de avena, 9 de pasas, 12 de almendras...), que no se arregla sumando: viaja en el mismo camión.
+        avena = _item(id=9, title='Avena', sku='04091', vpd=3, current_stock=6, days_left=2, target_stock_days=15, status='critical',
+                      in_preparation_stock=32, total_incoming=32, sugerido_al_ingreso=14, lead_time_days=3, transit_delay_days=1, buffer_days=2)
+        col = self._col(4, 4, True)
+        col['productos'] = [{'titulo': 'Avena', 'sku': '04091', 'unidades': 32}]
+        html = self._correr([avena], None, [col])['html']
+        self.assertNotIn('u. a la colecta del', html)
+        self.assertNotIn('Agregar a la colecta', html)
+
     def test_si_hay_una_abierta_el_ajuste_apunta_a_ella(self):
         corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
         pendiente = _item(id=2, title='Pasas', status='critical', current_stock=2, days_left=1, sugerido_al_ingreso=48)

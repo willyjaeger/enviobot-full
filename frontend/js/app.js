@@ -2884,13 +2884,17 @@ function ajustarHoyPorSiguiente(base, ctx) {
     const filas = [];
     const enBase = {};
     base.filas.forEach(f => { enBase[f.it.id] = f; });
+    const llegadaAbierta = base.real && ctx.colAb && ctx.colAb.fecha_ingreso
+        ? Math.max(0, diasEntreFechas(ctx.hoy0, parsearFechaLocal(ctx.colAb.fecha_ingreso))) + ctx.dem : null;
     (itemsData || []).forEach(it => {
         if (it.pausado || colectaYaCubreObjetivo(it)) return;      // si el servidor dice que lo cargado ya lo cubre, no se pide nada
         const proy = proyeccionProducto(it, ctx.colectas, base.hoy, ctx.dem);
         if (!proy) return;
         const viaje = (Number(it.transit_delay_days) || 0) + ctx.dem;
         const n = proy.puntos.length - 1;
-        const a1 = Math.min(n, base.retiro + viaje), a2 = Math.min(n, ctx.retiro + viaje);
+        // Si la colecta de hoy es una ya armada, entra cuando dice su fecha de ingreso (no retiro + flete): los días antes de que entre
+        // no se arreglan sumándole unidades, porque viajan en el mismo camión.
+        const a1 = Math.min(n, llegadaAbierta !== null ? llegadaAbierta : base.retiro + viaje), a2 = Math.min(n, ctx.retiro + viaje);
         let q = null;
         for (let t = 0; t <= n; t++) { if (proy.puntos[t].stock < proy.vpd - 0.0001) { q = t; break; } }
         let stock = proy.puntos[a1].stock;          // al entrar esta colecta, con lo que ya viaja (sin bajar de cero)
