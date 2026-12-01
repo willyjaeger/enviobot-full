@@ -110,7 +110,7 @@
     // ── El mismo plan que el panel de escritorio (2026-11-30) ──────────────────
     // El teléfono carga app.js tal cual, sin pantalla (como lo cargan los tests), y le pide el plan de dos colectas: qué sumar hoy, la colecta
     // de hoy y la siguiente, y la facturación perdida. Así las dos versiones dicen siempre lo mismo. Si no carga, queda el cálculo de antes.
-    const MOTOR_V = '20261123_26';
+    const MOTOR_V = '20261123_27';
     let motor = null, motorPromesa = null;
     function cargarMotor() {
         if (motorPromesa) return motorPromesa;

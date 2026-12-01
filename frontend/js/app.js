@@ -2513,6 +2513,7 @@ const URL_ML_INBOUNDS = 'https://vendedores.mercadolibre.com.ar/shipping/inbound
 // celular) se abre como siempre, en una pestaña. Se pregunta al programa una vez al cargar, así el clic decide en el momento (si se
 // esperara la respuesta, el navegador bloquearía la pestaña).
 const AGENTE_LOCAL = 'http://127.0.0.1:18234';
+const URL_TIENDA_ENVIOBOT = 'https://apps.microsoft.com/detail/9P5398VZM1TQ';
 let ventanasML = null;   // null: todavía no se sabe; true: abre el programa; false: pestaña de siempre
 function detectarVentanasML() {
     if (ventanasML !== null || typeof fetch === 'undefined' || typeof AbortController === 'undefined') return;
@@ -2622,7 +2623,8 @@ function abrirColectaEnMl(url, cuenta) {
         '<p class="pc-fila-nota">Mercado Libre solo muestra el envío si estás con esa cuenta. Si en esta computadora entraste con otra, copiá el link, abrí una ventana privada (Ctrl + Shift + N) y pegalo ahí; Mercado Libre te va a pedir que entres con la cuenta <b>' + escapeHtml(cuenta) + '</b>.</p>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
         '<button type="button" class="btn btn-sm" data-copiar="' + escapeHtml(url) + '" onclick="copiarTexto(event, this)">Copiar link</button>' +
-        '<a class="btn btn-secondary btn-sm" href="' + escapeHtml(url) + '" target="_blank" rel="noopener" onclick="cerrarColectaEnMl()">Abrir en esta ventana ↗</a></div></div>';
+        '<a class="btn btn-secondary btn-sm" href="' + escapeHtml(url) + '" target="_blank" rel="noopener" onclick="cerrarColectaEnMl()">Abrir en esta ventana ↗</a></div>' +
+        '<p class="pc-fila-nota" style="margin-top:12px;">Para que Mercado Libre se abra siempre en la cuenta correcta, sin pasos de más, instalá el programa EnvioBot (gratis, desde Microsoft Store). No hace falta usar Pedidos ni vincular nada. <a href="' + URL_TIENDA_ENVIOBOT + '" target="_blank" rel="noopener">Instalar EnvioBot ↗</a></p></div>';
     document.body.appendChild(modal);
 }
 
