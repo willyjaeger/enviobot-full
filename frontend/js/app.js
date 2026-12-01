@@ -611,6 +611,16 @@ function accionHoyPorProducto() {
         r.ok.concat(r.hay_tiempo).forEach(f => { mapa[f.it.id] = 'ok'; });
         r.evitables.forEach(f => { mapa[f.it.id] = 'sumar'; });
         r.inevitables.forEach(f => { mapa[f.it.id] = 'rojo'; });
+        // El plan manda (2026-11-30): si el plan no pide sumar nada hoy, no es tarea de hoy. Si igual se queda sin stock antes de que pueda
+        // entrar mercadería es 'espera' (aviso, no se arregla sumando); si no, está cubierto por el plan ('ok').
+        const plan = planActual();
+        if (plan.hoy) {
+            r.evitables.concat(r.inevitables).forEach(f => {
+                const u = unidadesPlanHoy(f.it);
+                if (u === null || u > 0) return;
+                mapa[f.it.id] = f.inevitable >= 0.5 ? 'espera' : 'ok';
+            });
+        }
     } catch (e) { /* sin datos de colectas: queda la regla de siempre */ }
     return mapa;
 }
@@ -653,7 +663,7 @@ function requiereColectaHoy(it, mapa) {
 }
 
 function clasificarItemsPanel(items) {
-    const g = { urgentes: [], pronto: [], deMas: [], tranquilos: [], enColecta: [], pausados: [] };
+    const g = { urgentes: [], pronto: [], deMas: [], tranquilos: [], enColecta: [], pausados: [], esperan: [] };
     const hoy = accionHoyPorProducto();
     items.forEach(it => {
         if (it.pausado) { g.pausados.push(it); return; }
@@ -661,6 +671,7 @@ function clasificarItemsPanel(items) {
         const a = hoy[it.id];
         if (a === 'rojo') g.urgentes.push(it);
         else if (a === 'sumar') g.pronto.push(it);
+        else if (a === 'espera') g.esperan.push(it);
         else if (it.sobrestock) g.deMas.push(it);
         else if (a === 'ok') g.tranquilos.push(it);
         else if (!cubierto && (it.status === 'critical' || it.status === 'out_of_stock')) g.urgentes.push(it);
@@ -1113,8 +1124,18 @@ function tarjetaIndiceQuiebres() {
     const hoy = new Date();
     const colAbierta = colectaAbiertaVigente();
     const r = calcularIndiceQuiebres(itemsData, colectasEfectivas(), hoy, demoraAcreditacionDias(), DIAS_INDICE_QUIEBRES, colAbierta);
-    const nOk = r.ok.length, nTiempo = r.hay_tiempo.length, nSumar = r.evitables.length, nRojo = r.inevitables.length;
-    const conVentas = nOk + nTiempo + nSumar + nRojo;
+    // Alineado al plan: lo que el plan no pide sumar hoy sale de "sumar"/"rojo" (accionHoyPorProducto).
+    const mapaPlan = accionHoyPorProducto();
+    const todos = r.evitables.concat(r.inevitables);
+    const esperan = todos.filter(f => mapaPlan[f.it.id] === 'espera');
+    const yaCubiertos = todos.filter(f => mapaPlan[f.it.id] === 'ok');
+    r.evitables = r.evitables.filter(f => mapaPlan[f.it.id] === 'sumar');
+    r.inevitables = r.inevitables.filter(f => mapaPlan[f.it.id] === 'rojo');
+    r.perdidaEvitable = r.evitables.concat(r.inevitables).reduce((a, f) => a + (f.evitable || 0), 0);
+    r.perdidaInevitable = r.evitables.concat(r.inevitables).reduce((a, f) => a + (f.inevitable || 0), 0);
+    r.hay_tiempo = r.hay_tiempo.concat(yaCubiertos);
+    const nOk = r.ok.length, nTiempo = r.hay_tiempo.length, nSumar = r.evitables.length, nRojo = r.inevitables.length, nEspera = esperan.length;
+    const conVentas = nOk + nTiempo + nSumar + nRojo + nEspera;
     if (!conVentas) return '';
     const accion = nSumar + nRojo;
     const pct = x => r.demanda > 0 ? (x / r.demanda) * 100 : 0;
@@ -1124,7 +1145,8 @@ function tarjetaIndiceQuiebres() {
     const trozos = [
         { clave: 'ok', n: nOk + nTiempo, color: '--good', texto: 'no hace falta hacer nada hoy', lista: r.ok.concat(r.hay_tiempo) },
         { clave: 'sumar', n: nSumar, color: '--warn', texto: colAbierta ? 'hay que sumarlos a la colecta abierta' : 'hay que armarles una colecta', lista: r.evitables },
-        { clave: 'rojo', n: nRojo, color: '--danger', texto: 'van a estar unos días sin stock antes de que entre mercadería', lista: r.inevitables }
+        { clave: 'rojo', n: nRojo, color: '--danger', texto: 'van a estar unos días sin stock antes de que entre mercadería', lista: r.inevitables },
+        { clave: 'espera', n: nEspera, color: '--info', texto: 'ya van en una colecta, pero estarán unos días sin stock antes de que entre', lista: esperan }
     ];
     grupoIndicePanel = { trozos: trozos, hoy: hoy };
     const R_ = 44, C = 2 * Math.PI * R_;
@@ -1148,10 +1170,13 @@ function tarjetaIndiceQuiebres() {
         sub = `Venta que se perdería si no lo hacés: <b>${txtPct(pct(r.perdidaEvitable + r.perdidaInevitable))}</b> (unas ${Math.round(r.perdidaEvitable + r.perdidaInevitable).toLocaleString('es-AR')} unidades en 4 semanas).` +
             (nRojo ? ` ${pluralizar(nRojo, 'producto va', 'productos van')} a estar unos días sin stock antes de que pueda entrar mercadería.` : '') +
             (nTiempo ? `` : '');
+    } else if (nEspera > 0) {
+        titulo = 'Hoy no tenés que sumar nada: lo que falta ya va en las colectas del plan';
+        sub = `${pluralizar(nEspera, 'producto ya va', 'productos ya van')} en una colecta, pero va${nEspera === 1 ? '' : 'n'} a estar unos días sin stock antes de que entre. Eso no se arregla sumando unidades.`;
     } else if (nTiempo > 0) {
-        const primero = r.hay_tiempo[0];
+        const primero = r.hay_tiempo.slice().sort((a, b) => (a.fechaLimite === undefined ? 999 : a.fechaLimite) - (b.fechaLimite === undefined ? 999 : b.fechaLimite))[0];
         titulo = 'Hoy no tenés nada urgente';
-        sub = `${pluralizar(nTiempo, 'producto se quedaría', 'productos se quedarían')} sin stock más adelante, pero todavía tienen tiempo. Primera fecha límite para armar colecta: <b>${escapeHtml(sinStockEn(Math.max(0, primero.fechaLimite)))}</b> (${escapeHtml(primero.it.title)}).`;
+        sub = `${pluralizar(nTiempo, 'producto se quedaría', 'productos se quedarían')} sin stock más adelante, pero todavía tienen tiempo. ${primero.fechaLimite !== undefined ? `Primera fecha límite para armar colecta: <b>${escapeHtml(sinStockEn(Math.max(0, primero.fechaLimite)))}</b> (${escapeHtml(primero.it.title)}).` : 'Lo cubren las colectas del plan.'}`;
     } else {
         titulo = 'Meta cumplida: ningún producto se quedaría sin stock en las próximas 4 semanas';
         sub = 'Cuenta lo que hay hoy en Full y las colectas ya cargadas, con la venta por día de cada producto.';
@@ -1184,6 +1209,10 @@ function tarjetaEstadoGeneral(g, total) {
         icono = iconoSvg('alerta', 28); clase = 'pc-hero-urgente';
         titulo = `Atención: ${pluralizar(g.urgentes.length, 'producto está', 'productos están')} por quedarse sin stock y todavía no ${g.urgentes.length === 1 ? 'está' : 'están'} en una colecta`;
         sub = 'Armá una colecta con ellos para no quebrar. Abajo te digo cuántas unidades mandar.';
+    } else if (g.pronto.length === 0 && g.esperan.length > 0) {
+        icono = iconoSvg('reloj', 28); clase = 'pc-hero-pronto';
+        titulo = `Hoy no tenés que sumar nada: lo que falta ya va en las colectas del plan`;
+        sub = `${pluralizar(g.esperan.length, 'producto ya va', 'productos ya van')} en una colecta, pero va${g.esperan.length === 1 ? '' : 'n'} a estar unos días sin stock antes de que entre. Eso no se arregla sumando unidades.`;
     } else if (g.pronto.length > 0) {
         icono = iconoSvg('reloj', 28); clase = 'pc-hero-pronto';
         titulo = `Vas bien: ${total - accion} de tus ${total} productos están cubiertos`;
@@ -1201,7 +1230,8 @@ function tarjetaEstadoGeneral(g, total) {
     const trozos = [
         { n: tranquilosTodos.length, color: '--good', grupo: 'tranquilos', estado: 'ok' },
         { n: g.pronto.length, color: '--warn', grupo: 'pronto', estado: 'warning' },
-        { n: g.urgentes.length, color: '--danger', grupo: 'urgentes', estado: 'critical' }
+        { n: g.urgentes.length, color: '--danger', grupo: 'urgentes', estado: 'critical' },
+        { n: g.esperan.length, color: '--info', grupo: 'esperan', estado: 'critical' }
     ].filter(t => t.n > 0);
     const suma = trozos.reduce((acc, t) => acc + t.n, 0) || 1;
     const hueco = trozos.length > 1 ? 3 : 0;
@@ -1224,6 +1254,7 @@ function tarjetaEstadoGeneral(g, total) {
                     ${dato(tranquilosTodos.length, '--good', 'tranquilos', 'ok')}
                     ${dato(g.pronto.length, '--warn', 'conviene mandar pronto', 'warning')}
                     ${dato(g.urgentes.length, '--danger', 'urgentes', 'critical')}
+                    ${dato(g.esperan.length, '--info', 'ya en colecta, unos días sin stock antes de que entre', null)}
                 </div>
             </div></div></div>`;
 }
@@ -3657,7 +3688,7 @@ function renderizarPanelColecta() {
         .concat(g.pronto.slice().sort((a, b) => (a.days_left || 0) - (b.days_left || 0)).map(it => ({ it, urgente: false })));
     const enColectaIds = new Set(g.enColecta.map(it => it.id));
     const hacer = candidatos.filter(x => faltaHoy(x.it) > 0 || unidadesPlanHoy(x.it) === null || (!enColectaIds.has(x.it.id) && !(x.it.total_incoming > 0)));
-    const antesDeEntrar = candidatos.filter(x => !hacer.includes(x) && x.urgente);
+    const antesDeEntrar = candidatos.filter(x => !hacer.includes(x) && x.urgente).concat(g.esperan.map(it => ({ it, urgente: true })));
     let htmlHacer;
     if (hacer.length === 0) {
         htmlHacer = '<div class="pc-vacio">Hoy no tenés nada pendiente: lo que falta ya va en las colectas del plan.</div>';
@@ -3906,6 +3937,7 @@ function unificarEstadoConRegla() {
         const sinStock = (Number(it.current_stock) || 0) <= 0;
         if (a === 'rojo') it.status = sinStock ? 'out_of_stock' : 'critical';
         else if (a === 'sumar') it.status = sinStock ? 'out_of_stock' : 'warning';
+        else if (a === 'espera') it.status = sinStock ? 'out_of_stock' : 'in_preparation';   // ya va en una colecta: no se pide nada
         else if ((it.status === 'warning' || it.status === 'critical') ) it.status = 'ok';
         else if (it.status === 'out_of_stock' && !sinStock) it.status = 'ok';
     });

@@ -761,6 +761,8 @@ process.stdout.write(tip.innerHTML);
         html = self._correr([avena], None, [col])['html']
         self.assertNotIn('u. a la colecta del', html)
         self.assertNotIn('Agregar a la colecta', html)
+        self.assertNotIn('Hoy tenés que sumar', html)                 # las donas dicen lo mismo que el plan
+        self.assertNotIn('todavía no está en una colecta', html)
 
     def test_si_hay_una_abierta_el_ajuste_apunta_a_ella(self):
         corto = _item(id=1, title='Dátil', in_preparation_stock=100, total_incoming=100, cobertura_post_colecta=9, aviso_ajuste_units=170)
