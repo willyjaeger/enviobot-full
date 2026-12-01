@@ -2591,7 +2591,7 @@ function htmlComparativaColecta(c) {
         if (f.dif === 0) return '<span class="pc-cmp-igual">igual</span>';
         return f.dif > 0
             ? `<span class="pc-cmp-aviso">faltan ${escapeHtml(f.dif)} u.</span>`
-            : `<span class="pc-info">sobran ${escapeHtml(-f.dif)} u.</span>`;
+            : `<span class="pc-texto-info">sobran ${escapeHtml(-f.dif)} u.</span>`;
     };
     const cuerpo = filas.map(f => `<tr>
         <td>${escapeHtml(f.titulo)} <span class="pc-sku-inline">${escapeHtml(f.sku)}</span></td>
@@ -3874,7 +3874,7 @@ function renderizarPanelColecta() {
             return filaConBarra(it, {
                 icono: iconoSvg('alerta', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
                 derecha: col ? `Va en la colecta del ${escapeHtml(formatearFechaCorta(col.fecha_retiro))}` : 'Ya va en una colecta',
-                claseDerecha: 'pc-info',
+                claseDerecha: 'pc-texto-info',
                 dias: it.current_stock > 0 ? it.days_left : 0,
                 claseBarra: 'pc-fill-danger',
                 nota: `Te alcanza para ${Math.round(it.days_left || 0)} ${Math.round(it.days_left || 0) === 1 ? 'día' : 'días'} y la colecta entra después: esos días no se arreglan sumando unidades.` +
@@ -3925,7 +3925,7 @@ function renderizarPanelColecta() {
         deMas.map(it => filaConBarra(it, {
             icono: iconoSvg('capas', 15).replace('margin-right: 4px;', 'margin-right: 6px;'),
             derecha: etiquetaStockSuficiente(it),
-            claseDerecha: 'pc-info',
+            claseDerecha: 'pc-texto-info',
             dias: it.covered_days_left,
             claseBarra: 'pc-fill-info',
             nota: `Objetivo: ${escapeHtml(it.target_stock_days)} días.`
