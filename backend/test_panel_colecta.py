@@ -1384,7 +1384,7 @@ class TestBotonesVisibles(unittest.TestCase):
         self.assertNotIn('irACrearColectaDesdeHistorial()"', html)
         for texto in ('Armar Colecta\n', 'Planificar Envío Preventivo', 'btn-pedir-colecta'):
             self.assertNotIn(texto, js)
-        self.assertEqual(js.count('Subir a Mercado Libre</button>'), 2)   # la de hoy y la siguiente (pedido 2026-11-30: sin la ventana Armar colecta)
+        self.assertEqual(js.count('Subir a Mercado Libre</button>'), 1)   # dentro de Ver el detalle de cada borrador (pedido 2026-11-30: sin la ventana Armar colecta)
 
     def test_el_contador_del_historial_sigue_existiendo_una_sola_vez(self):
         html = _leer('index.html')

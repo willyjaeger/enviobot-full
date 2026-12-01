@@ -3075,7 +3075,8 @@ function filaAgregarArticulo(cual, filas) {
         .map(it => `<option value="${escapeHtml((it.title || '') + ' · ' + (it.sku || ''))}"></option>`).join('');
     return `<div class="pc-agregar-art"><input type="text" id="pcAgregar-${cual}" list="pcLista-${cual}" placeholder="Agregar artículo: escribí el nombre o el SKU" onkeydown="if (event.key === 'Enter') agregarArticuloBorrador('${cual}')">` +
         `<button type="button" class="btn btn-secondary btn-sm" onclick="agregarArticuloBorrador('${cual}')">Agregar</button><datalist id="pcLista-${cual}">${opciones}</datalist>` +
-        (hayAjustesBorrador(cual) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="deshacerAjustesBorrador('${cual}')" title="Vuelve a lo que calcula el plan">Deshacer cambios a mano</button>` : '') + '</div>';
+        (hayAjustesBorrador(cual) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="deshacerAjustesBorrador('${cual}')" title="Vuelve a lo que calcula el plan">Deshacer cambios a mano</button>` : '') +
+        `<button type="button" class="btn btn-sm pc-subir-ml" onclick="subirBorradorAML('${cual}')" title="Abre Mercado Libre y baja la planilla con estos productos y unidades">Subir a Mercado Libre</button></div>`;
 }
 
 function agregarArticuloBorrador(cual) {
@@ -3170,7 +3171,7 @@ function tarjetaColectaHoy() {
             texto = `No hay colecta abierta. El primer retiro posible es el ${fechaDeProyeccion(masRapido, v.hoy)} y queda en venta el ${fechaDeProyeccion(masRapido + viaje, v.hoy)}.`;
         }
         recomendacion = texto;
-        botonColectaAutomatica = '<button type="button" class="btn btn-sm" onclick="subirBorradorAML(\'hoy\')" title="Abre Mercado Libre y baja la planilla con estos productos y unidades">Subir a Mercado Libre</button>';
+        botonColectaAutomatica = '';   // "Subir a Mercado Libre" va dentro de "Ver el detalle", junto a la lista que se sube
     }
     const retiroTxt = colAb ? formatearFechaCorta(colAb.fecha_retiro) : (v.retiro !== null && v.retiro !== undefined ? fechaDeProyeccion(v.retiro, v.hoy) : '-');
     const fh = d => fechaDeProyeccion(d, v.hoy);
@@ -3317,7 +3318,7 @@ function tarjetaColectaSiguiente(sola) {
         titulo: (sola ? 'Colecta automática' : 'Colecta siguiente') + ' (borrador)',
         retiro: f(v.retiro), retiroHtml: campoRetiro('siguiente', v.retiroISO, v.minimoISO, f(v.retiro)), productos: String(v.productos), unidades: nf(v.unidades),
         pie: filaAgregarArticulo('siguiente', v.filas),
-        botones: `<button type="button" class="btn btn-sm" onclick="subirBorradorAML('siguiente')" title="Abre Mercado Libre y baja la planilla con estos productos y unidades">Subir a Mercado Libre</button><button type="button" class="btn btn-secondary btn-sm" onclick="planillaDeTarjeta('siguiente')" title="Baja el Excel para cuando armes esta colecta; no guarda nada">Descargar planilla Excel</button>`
+        botones: `<button type="button" class="btn btn-secondary btn-sm" onclick="planillaDeTarjeta('siguiente')" title="Baja el Excel para cuando armes esta colecta; no guarda nada">Descargar planilla Excel</button>`
     });
 }
 

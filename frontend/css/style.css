@@ -2310,3 +2310,4 @@ details.pc-plegable > summary.pc-block-title { margin-bottom: 8px; }
 .pc-u-calc { font-size: 11px; color: var(--text2); font-weight: 400; }
 .pc-agregar-art { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .pc-agregar-art input { flex: 1; min-width: 220px; max-width: 460px; padding: 7px 10px; border: 1px solid var(--border-hover); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.pc-subir-ml { margin-left: auto; }
