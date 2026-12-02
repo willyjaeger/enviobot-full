@@ -3,7 +3,7 @@
 // Gestiona notificaciones nativas de escritorio y eventos en segundo plano
 // ==============================================================================
 
-const CACHE_NAME = 'enviobot-full-v106';
+const CACHE_NAME = 'enviobot-full-v107';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

@@ -1114,8 +1114,31 @@ function irADetalleIndice(clave) {
     ocultarDetalleSegmento();
     if (clave === 'ok') { irAEstado('ok'); return; }
     if (clave === 'tiempo') { mostrarPestana('productos'); return; }
-    const t = document.getElementById('colectaAutomaticaTarjeta');
-    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Lleva a la lista de productos de ese grupo (antes solo bajaba a la colecta automática y, si no estaba a la vista, no pasaba nada).
+    const t = grupoIndicePanel && (grupoIndicePanel.trozos || []).find(x => x.clave === clave);
+    if (t && t.lista && t.lista.length) { verProductosPorIds(t.lista.map(f => (f.it || f).id)); return; }
+    const tarjeta = document.getElementById('colectaAutomaticaTarjeta');
+    if (tarjeta) tarjeta.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// Muestra en la lista de productos solo los indicados (lo que se toca en las donas del Resumen).
+let idsFiltroGrupo = new Set();
+function verProductosPorIds(ids) {
+    idsFiltroGrupo = new Set((ids || []).map(String));
+    mostrarPestana('productos');
+    currentSearch = '';
+    const buscador = document.getElementById('searchInput');
+    if (buscador) buscador.value = '';
+    currentFilter = 'grupo';
+    actualizarCardsActivas(null);
+    renderizarTabla();
+    setTimeout(() => {
+        const tarjeta = document.getElementById('cardStockPrincipal');
+        if (tarjeta) tarjeta.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+}
+function verProductosEsperan() {
+    verProductosPorIds((grupoBarraPanel && grupoBarraPanel.esperan || []).map(it => it.id));
 }
 let ultimoIndiceQuiebres = null;
 
@@ -1245,7 +1268,7 @@ function tarjetaEstadoGeneral(g, total) {
     }).join('');
     const dona = `<svg class="pc-dona" width="128" height="128" viewBox="0 0 120 120" role="img" aria-label="${escapeHtml(`${tranquilosTodos.length} tranquilos, ${g.pronto.length} conviene mandar pronto, ${g.urgentes.length} urgentes`)}">${arcos}<text x="60" y="60" text-anchor="middle" class="pc-dona-num">${escapeHtml(total)}</text><text x="60" y="78" text-anchor="middle" class="pc-dona-txt">${total === 1 ? 'producto' : 'productos'}</text></svg>`;
     const dato = (n, color, texto, estado) => n > 0
-        ? `<span class="pc-leyenda-item pc-ayuda${estado ? ' pc-click' : ''}" tabindex="0" data-ayuda="${escapeHtml(EXPLICACION_ESTADO[estado] || '')}"${estado ? ` onclick="irAEstado('${estado}')"` : ''}><span class="pc-ley-num" style="color: var(${color});">${escapeHtml(n)}</span> ${escapeHtml(texto)}</span>` : '';
+        ? `<span class="pc-leyenda-item pc-ayuda${estado ? ' pc-click' : ''}" tabindex="0" data-ayuda="${escapeHtml(estado === 'esperan' ? 'Tocá para ver estos productos' : (EXPLICACION_ESTADO[estado] || ''))}"${estado === 'esperan' ? ' onclick="verProductosEsperan()"' : (estado ? ` onclick="irAEstado('${estado}')"` : '')}><span class="pc-ley-num" style="color: var(${color});">${escapeHtml(n)}</span> ${escapeHtml(texto)}</span>` : '';
     return `<div class="pc-hero ${clase}">
         <div class="pc-hero-top"><span class="pc-hero-icono">${icono.replace('margin-right: 4px;', '')}</span>
             <div><div class="pc-hero-titulo">${titulo}</div><div class="pc-hero-sub">${sub}</div></div></div>
@@ -1255,7 +1278,7 @@ function tarjetaEstadoGeneral(g, total) {
                     ${dato(tranquilosTodos.length, '--good', 'tranquilos', 'ok')}
                     ${dato(g.pronto.length, '--warn', 'conviene mandar pronto', 'warning')}
                     ${dato(g.urgentes.length, '--danger', 'urgentes', 'critical')}
-                    ${dato(g.esperan.length, '--info', 'ya en colecta, unos días sin stock antes de que entre', null)}
+                    ${dato(g.esperan.length, '--info', 'ya en colecta, unos días sin stock antes de que entre', 'esperan')}
                 </div>
             </div></div></div>`;
 }
@@ -4267,6 +4290,7 @@ const FILTROS_LISTADO = [
 
 function pasaFiltroListado(it, filtro) {
     if (filtro === 'all') return true;
+    if (filtro === 'grupo') return idsFiltroGrupo.has(String(it.id));
     if (String(filtro).indexOf('col:') === 0) return colectasDeItem(it).some(x => String(x.colecta.id) === String(filtro).slice(4));
     if (filtro === 'action_required') return !it.pausado && requiereColectaHoy(it);
     if (filtro === 'in_process') return it.status === 'in_preparation' || it.status === 'in_transit' || it.status === 'in_reception';
