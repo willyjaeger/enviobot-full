@@ -2600,6 +2600,34 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     detectarVentanasML();
 }
 
+// Pantalla de ML donde se agregan y cambian los productos de una colecta ya armada (ML-<número>).
+function urlUnidadesMl(codigo) {
+    const m = /^ML-(\d{5,})$/.exec(String(codigo || '').trim());
+    return m ? `${URL_ML_INBOUNDS}/${m[1]}/units` : null;
+}
+
+// Va directo a agregar productos a la colecta en Mercado Libre. Al volver a EnvioBot Full se abre solo "Cargar colecta de ML"
+// para subir el PDF que se bajó (el navegador no deja que EnvioBot sepa qué se descargó ni que lo adjunte solo).
+let esperandoPdfML = 0;
+function agregarEnMercadoLibre(id) {
+    const col = (colectasData || []).find(x => Number(x.id) === Number(id));
+    const url = col && urlUnidadesMl(col.shipment_code || col.codigo);
+    if (!url) { showToast('Esta colecta no tiene número de Mercado Libre.', 'error'); return; }
+    esperandoPdfML = Date.now();
+    abrirURLML(url, col.cuenta_ml || cuentaMLActual());
+}
+function alVolverDeMercadoLibre() {
+    if (!esperandoPdfML) return;
+    if (Date.now() - esperandoPdfML < 4000 || Date.now() - esperandoPdfML > 3 * 3600 * 1000) { if (Date.now() - esperandoPdfML > 3 * 3600 * 1000) esperandoPdfML = 0; return; }
+    esperandoPdfML = 0;
+    abrirImportarColectaPdf();
+    showToast('Si bajaste el listado de la colecta en Mercado Libre, arrastralo acá para actualizarla.', 'info', 9000);
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('focus', alVolverDeMercadoLibre);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) alVolverDeMercadoLibre(); });
+}
+
 function urlEnvioMl(codigo) {
     const m = /^ML-(\d{5,})$/.exec(String(codigo || '').trim());
     return m ? `${URL_ML_INBOUNDS}/${m[1]}/details` : URL_ML_INBOUNDS;
@@ -3284,7 +3312,8 @@ function tarjetaColectaHoy() {
                 : ` Es la más rápida, pero ${nomPrimero} se queda sin stock el ${fechaPrimero} y la colecta entra ${dias(diaAbierta - primero.quiebre)} después. Una colecta nueva entraría el ${fechaDeProyeccion(primerDiaNuevaColecta(), v.hoy)}.`;
         }
         recomendacion = base + porque;
-        botonColectaAutomatica = `<button type="button" class="btn btn-sm" onclick="sumarAutomaticaAColectaAbierta()">Sumar a la colecta ${escapeHtml(numeroColecta(colAb))}</button>`;
+        botonColectaAutomatica = `<button type="button" class="btn btn-sm" onclick="sumarAutomaticaAColectaAbierta()">Sumar a la colecta ${escapeHtml(numeroColecta(colAb))}</button>` +
+            (urlUnidadesMl(colAb.shipment_code || colAb.codigo) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="agregarEnMercadoLibre(${Number(colAb.id)})" title="Abre Mercado Libre directo en los productos de esta colecta. Al volver, EnvioBot te abre la carga del PDF.">Agregar en Mercado Libre ↗</button>` : '');
     } else {
         const it0 = (primero || v.filas[0] || {}).it || {};
         const viaje = (Number(it0.transit_delay_days) || 0) + dem;                 // retiro -> entra a Full
