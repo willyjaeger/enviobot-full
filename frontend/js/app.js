@@ -6050,7 +6050,10 @@ function htmlVistaPreviaPdf(envio) {
           (faltan.length === 1 ? ' producto' : ' productos') + ', así que no se cargan: ' + faltan.join(', ') + '.</div>'
         : '');
     let existe = '';
-    if (envio.ya_existe) {
+    if (envio.ya_existe && envio.pdf_mas_viejo) {
+        existe = '<div class="pc-vacio" style="margin-top:10px;">Este PDF es más viejo que el que ya cargaste (este se creó el ' + escapeHtml(envio.pdf_creado_el) +
+            ' y el cargado es del ' + escapeHtml(envio.pdf_cargado_el) + '). No se aplica: vale el más nuevo. Bajá de nuevo el PDF de Mercado Libre si querés actualizarla.</div>';
+    } else if (envio.ya_existe) {
         const c = envio.cambios || {};
         const li = [];
         (c.cambiados || []).forEach(function (x) { li.push('<li>' + escapeHtml(x.titulo) + ': ' + escapeHtml(x.antes) + ' → <b>' + escapeHtml(x.ahora) + ' u.</b></li>'); });
@@ -6070,6 +6073,7 @@ function htmlVistaPreviaPdf(envio) {
 async function enviarPdfColecta(archivo, fechaRetiro) {
     const fd = new FormData();
     fd.append('file', archivo);
+    if (archivo && archivo.lastModified) fd.append('modificado', String(archivo.lastModified));   // para saber cuál PDF es el más nuevo
     if (fechaRetiro) fd.append('pickup_date', fechaRetiro);
     const res = await fetch(`${API_BASE}/full/inbound/import-pdf`, {
         method: 'POST',
@@ -6099,7 +6103,7 @@ async function procesarPdfColecta(archivo) {
         const btn = document.getElementById('btnConfirmarImportPdf');
         const env = r.data.envio;
         if (btn) {
-            btn.disabled = !(env.productos || []).length || (!!env.ya_existe && !(env.cambios && env.cambios.hay_cambios));
+            btn.disabled = !(env.productos || []).length || (!!env.ya_existe && (!!env.pdf_mas_viejo || !(env.cambios && env.cambios.hay_cambios)));
             btn.textContent = env.ya_existe ? 'Actualizar esta colecta' : 'Cargar esta colecta';
         }
         const campoFecha = document.getElementById('importPdfFecha');

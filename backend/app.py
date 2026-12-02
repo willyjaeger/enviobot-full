@@ -45,6 +45,7 @@ from inbound_service import render_remito_html
 import pdf_envio_ml as _pdf_ml
 import base_ml as _base_ml
 import cita_ml as _cita_ml
+import fecha_pdf as _fecha_pdf
 import adoptar_ml as _adoptar_ml
 
 load_dotenv()
@@ -3815,10 +3816,15 @@ def import_inbound_pdf():
             return jsonify({"ok": False, "error": str(e)}), 400
 
         codigo = f"ML-{leido['numero_ml']}"
+        fecha_pdf = _fecha_pdf.fecha_del_pdf(contenido, request.form.get("modificado"))
         with conn.cursor() as cur:
             cur.execute("SELECT id, status, pickup_date FROM inbound_shipments WHERE user_id=%s AND shipment_code=%s",
                         (account_id, codigo))
             existente = cur.fetchone()
+            con_fecha_pdf = _esquema.tiene_columna(cur, "inbound_shipments", "pdf_fecha")
+            if existente and con_fecha_pdf:
+                cur.execute("SELECT pdf_fecha FROM inbound_shipments WHERE id=%s", (existente["id"],))
+                existente["pdf_fecha"] = (cur.fetchone() or {}).get("pdf_fecha")
             items_existentes = []
             if existente:
                 cur.execute("""
@@ -3862,6 +3868,11 @@ def import_inbound_pdf():
             resumen["cambios"] = _pdf_ml.comparar_con_existente(items_existentes, encontrados)
             resumen["estado_actual"] = existente["status"]
             resumen["retiro_actual"] = str(existente["pickup_date"]) if existente.get("pickup_date") else None
+            # Vale el PDF más nuevo: si este es anterior al que ya se cargó, no se aplica.
+            if _fecha_pdf.es_mas_viejo(fecha_pdf, existente.get("pdf_fecha")):
+                resumen["pdf_mas_viejo"] = True
+                resumen["pdf_cargado_el"] = _fecha_pdf.en_hora_argentina(existente.get("pdf_fecha"))
+                resumen["pdf_creado_el"] = _fecha_pdf.en_hora_argentina(fecha_pdf)
 
         pickup_str = (request.form.get("pickup_date") or "").strip()
         if not pickup_str:
@@ -3881,6 +3892,10 @@ def import_inbound_pdf():
             if existente["status"] in ("delivered", "cancelled"):
                 estado_txt = "ingresada en Full" if existente["status"] == "delivered" else "cancelada"
                 return jsonify({"ok": False, "error": f"La colecta {codigo} ya figura como {estado_txt}: no se modifica.",
+                                "envio": resumen}), 409
+            if resumen.get("pdf_mas_viejo"):
+                return jsonify({"ok": False, "error": f"Este PDF es anterior al que ya cargaste (creado {resumen['pdf_creado_el']}, "
+                                                      f"el cargado es de {resumen['pdf_cargado_el']}). Bajá de nuevo el PDF más reciente de Mercado Libre.",
                                 "envio": resumen}), 409
             cambios = resumen["cambios"]
             transit_days = 3
@@ -3915,6 +3930,8 @@ def import_inbound_pdf():
                     cur.execute("UPDATE inbound_shipments SET ml_base=%s WHERE id=%s AND user_id=%s",
                                 (_base_ml.desde_pdf(encontrados), sid, account_id))
                 _cita_ml.fijar_declarado(cur, sid, account_id, total_units)   # una sola vez: el rango de la cita sale de lo declarado al agendar
+                if fecha_pdf and con_fecha_pdf:
+                    cur.execute("UPDATE inbound_shipments SET pdf_fecha=%s WHERE id=%s AND user_id=%s", (fecha_pdf, sid, account_id))
             return jsonify({"ok": True, "preview": False, "actualizada": True,
                             "message": f"Colecta {codigo} actualizada con lo que dice Mercado Libre.",
                             "shipment": {"id": sid, "shipment_code": codigo, "status": existente["status"],
@@ -3940,6 +3957,8 @@ def import_inbound_pdf():
             if _esquema.tiene_columna(cur, "inbound_shipments", "ml_base"):
                 cur.execute("UPDATE inbound_shipments SET ml_base=%s WHERE id=%s", (_base_ml.desde_pdf(encontrados), shipment_id))
             _cita_ml.fijar_declarado(cur, shipment_id, account_id, total_units)
+            if fecha_pdf and _esquema.tiene_columna(cur, "inbound_shipments", "pdf_fecha"):
+                cur.execute("UPDATE inbound_shipments SET pdf_fecha=%s WHERE id=%s", (fecha_pdf, shipment_id))
             for p in encontrados:
                 f = p["fila"]
                 cur.execute("""

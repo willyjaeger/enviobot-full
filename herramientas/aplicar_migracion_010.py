@@ -1,6 +1,6 @@
-"""Corre EN EL SERVIDOR (se manda por ssh). Aplica la migracion 010 de EnvioBot Full: columna nueva full_items.price (precio de venta de cada publicacion).
+"""Corre EN EL SERVIDOR (se manda por ssh). Aplica la migracion 010 de EnvioBot Full: columna nueva inbound_shipments.pdf_fecha (fecha del ultimo PDF cargado de cada colecta).
 Solo agrega una columna que admite vacio: no cambia datos existentes ni toca Pedidos.
-Apaga enviobot-full, aplica el SQL, vuelve a prender y verifica la tabla y que el servicio responda. Nunca muestra claves.
+Apaga enviobot-full, guarda un respaldo de la tabla, aplica el SQL, vuelve a prender y verifica la columna y que el servicio responda. Nunca muestra claves.
 """
 import os
 import subprocess
@@ -9,7 +9,7 @@ import time
 
 RAIZ = "/var/www/enviobot-full"
 SERVICIO = "enviobot-full"
-SQL = RAIZ + "/backend/migration_010_precio.sql"
+SQL = RAIZ + "/backend/migration_010_fecha_pdf.sql"
 
 
 def sh(cmd, **kw):
@@ -42,16 +42,25 @@ def main():
     fallo = False
     sh(["systemctl", "stop", SERVICIO])
     try:
+        os.makedirs(RAIZ + "/backups", exist_ok=True)
+        resp = RAIZ + "/backups/inbound_shipments_antes_010_" + time.strftime("%Y%m%d_%H%M%S") + ".sql"
+        r = sh(["mysqldump"] + base + ["--single-transaction", e["DB_NAME"], "inbound_shipments"], env=entorno)
+        if r.returncode != 0 or not r.stdout:
+            print("No pude hacer el respaldo de la tabla; no se toca nada:", r.stderr.strip()[:200])
+            return 1
+        with open(resp, "w", encoding="utf-8") as f:
+            f.write(r.stdout)
+        print("Respaldo de la tabla:", resp)
         with open(SQL, encoding="utf-8") as f:
             r = sh(["mysql"] + base + [e["DB_NAME"]], env=entorno, input=f.read())
         if r.returncode != 0:
             print("Migracion 010: FALLO:", r.stderr.strip()[:300])
             fallo = True
         r = sh(["mysql"] + base + ["-N", "-e", "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
-               "AND TABLE_NAME='full_items' AND COLUMN_NAME='price'", e["DB_NAME"]], env=entorno)
+               "AND TABLE_NAME='inbound_shipments' AND COLUMN_NAME='pdf_fecha'", e["DB_NAME"]], env=entorno)
         ok = r.stdout.strip() == "1"
         fallo = fallo or not ok
-        print("Migracion 010: columna price:", "OK" if ok else "NO ESTA")
+        print("Migracion 010: columna pdf_fecha:", "OK" if ok else "NO ESTA")
     finally:
         sh(["systemctl", "start", SERVICIO])
         time.sleep(4)
