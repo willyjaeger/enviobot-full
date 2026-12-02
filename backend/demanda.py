@@ -76,6 +76,28 @@ def _valores(dias, hasta):
     return [d["unidades"] for d in dias[max(0, len(dias) - hasta):] if d["valido"]]
 
 
+COMPRA_GRANDE_MIN = 3     # unidades en un día para que se considere una compra grande aislada
+COMPRA_GRANDE_VECES = 4   # y que supere tantas veces lo que se vende en los demás días
+
+
+def _acotar_compras_grandes(lista):
+    """Una compra grande aislada (ej.: alguien se lleva las 5 unidades de un producto que vende una por mes) no
+    marca el ritmo del producto (2026-12-02, Quinoa blanca): ese día cuenta como mucho 4 veces lo normal, con
+    mínimo 2 unidades. Modifica `lista` y devuelve cuántos días acotó."""
+    acotados = 0
+    for d in lista:
+        if not d["valido"] or d["unidades"] < COMPRA_GRANDE_MIN:
+            continue
+        otros = [x["unidades"] for x in lista if x is not d and x["valido"]]
+        if not otros:
+            continue
+        tope = max(2, int(round(COMPRA_GRANDE_VECES * sum(otros) / len(otros) + 0.4999)))
+        if d["unidades"] > tope:
+            d["unidades"] = tope
+            acotados += 1
+    return acotados
+
+
 def estimar(serie, hoy, sin_stock=(), dias=60, k=K_SERVICIO):
     """Ritmo de venta por día con margen y datos para explicarlo.
 
@@ -85,8 +107,9 @@ def estimar(serie, hoy, sin_stock=(), dias=60, k=K_SERVICIO):
     sin stock), ventas_30 y vpd_crudo_30 (para comparar) y dias_analizados.
     """
     lista = limpiar(serie, hoy, dias, sin_stock)
-    validos = [d for d in lista if d["valido"]]
     ventas_30 = sum(d["unidades"] for d in lista[-30:])
+    compras_grandes = _acotar_compras_grandes(lista)
+    validos = [d for d in lista if d["valido"]]
     quiebres, previo_q = 0, False
     for d in lista:
         q = not d["valido"]
@@ -139,7 +162,7 @@ def estimar(serie, hoy, sin_stock=(), dias=60, k=K_SERVICIO):
         "referencia": round(referencia, 2) if referencia is not None else None,
         "descartados": {"sin_stock": len(lista) - n}, "ventas_30": ventas_30,
         "vpd_crudo_30": round(ventas_30 / 30.0, 2),
-        "quiebres": quiebres, "dias_analizados": len(lista),
+        "quiebres": quiebres, "dias_analizados": len(lista), "compras_grandes": compras_grandes,
     }
 
 
