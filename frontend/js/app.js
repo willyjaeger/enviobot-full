@@ -2615,6 +2615,7 @@ function agregarEnMercadoLibre(id) {
     if (!url) { showToast('Esta colecta no tiene número de Mercado Libre.', 'error'); return; }
     esperandoPdfML = Date.now();
     abrirURLML(url, col.cuenta_ml || cuentaMLActual());
+    showToast('Cuando termines de agregar los productos en Mercado Libre, tocá "Descargar listado" y volvé a EnvioBot Full: te abro la carga para actualizar la colecta.', 'info', 20000);
 }
 function alVolverDeMercadoLibre() {
     if (!esperandoPdfML) return;
@@ -3313,7 +3314,7 @@ function tarjetaColectaHoy() {
         }
         recomendacion = base + porque;
         botonColectaAutomatica = `<button type="button" class="btn btn-sm" onclick="sumarAutomaticaAColectaAbierta()">Sumar a la colecta ${escapeHtml(numeroColecta(colAb))}</button>` +
-            (urlUnidadesMl(colAb.shipment_code || colAb.codigo) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="agregarEnMercadoLibre(${Number(colAb.id)})" title="Abre Mercado Libre directo en los productos de esta colecta. Al volver, EnvioBot te abre la carga del PDF.">Agregar en Mercado Libre ↗</button>` : '');
+            (urlUnidadesMl(colAb.shipment_code || colAb.codigo) ? `<button type="button" class="btn btn-secondary btn-sm" onclick="agregarEnMercadoLibre(${Number(colAb.id)})">Agregar en Mercado Libre</button>` : '');
     } else {
         const it0 = (primero || v.filas[0] || {}).it || {};
         const viaje = (Number(it0.transit_delay_days) || 0) + dem;                 // retiro -> entra a Full
